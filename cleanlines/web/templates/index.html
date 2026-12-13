@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CleanLines</title>
+  {# url_for builds the URL for the blueprint's static files, so paths never get hard-coded. #}
+  <link rel="stylesheet" href="{{ url_for('web.static', filename='style.css') }}">
+</head>
+<body>
+<header>
+  <h1>CleanLines</h1>
+  <nav>
+    <button data-tab="customers" class="active">Customers</button>
+    <button data-tab="catalog">Catalog</button>
+    <button data-tab="jobs">Jobs</button>
+    <button data-tab="estimates">Estimates</button>
+    <button data-tab="invoices">Invoices</button>
+    <button data-tab="reports">Year-end</button>
+  </nav>
+  <a class="docs-link" href="/api/docs">API docs</a>
+</header>
+
+<div id="message" role="status" hidden></div>
+
+<main>
+  <!-- Customers -->
+  <section id="customers">
+    <form id="customer-form">
+      <h2>New customer</h2>
+      <label>Name <input name="name" required></label>
+      <label>Email <input name="email" type="email"></label>
+      <label>Phone <input name="phone" type="tel"></label>
+      <label>Preferred contact
+        <select name="preferred_contact">
+          <option value="">—</option><option value="phone">Phone</option><option value="email">Email</option>
+        </select>
+      </label>
+      <label>Street <input name="street"></label>
+      <div class="row">
+        <label>City <input name="city"></label>
+        <label>State <input name="state" size="4"></label>
+        <label>ZIP <input name="postal_code" size="8"></label>
+      </div>
+      <label>Referred by <input name="referral"></label>
+      <button type="submit">Add customer</button>
+    </form>
+    <div class="list">
+      <h2>Customers</h2>
+      <table><thead><tr><th>Name</th><th>Contact</th><th>Address</th><th>Referral</th><th></th></tr></thead>
+        <tbody id="customer-rows"></tbody></table>
+    </div>
+  </section>
+
+  <!-- Catalog -->
+  <section id="catalog" hidden>
+    <form id="catalog-form">
+      <h2>New catalog item</h2>
+      <label>Name <input name="name" required></label>
+      <label>Kind
+        <select name="kind"><option value="service">Service</option><option value="material">Material</option></select>
+      </label>
+      <label>Unit <input name="unit" placeholder="hour, each, sq ft" required></label>
+      <div class="row">
+        <label>Your cost <input name="cost" inputmode="decimal" required></label>
+        <label>Markup % <input name="markup_pct" inputmode="decimal" placeholder="0"></label>
+      </div>
+      <button type="submit">Add item</button>
+    </form>
+    <div class="list">
+      <h2>Catalog</h2>
+      <table><thead><tr><th>Name</th><th>Kind</th><th>Unit</th><th class="num">Cost</th><th class="num">Markup</th><th class="num">Price</th><th></th></tr></thead>
+        <tbody id="catalog-rows"></tbody></table>
+    </div>
+  </section>
+
+  <!-- Jobs -->
+  <section id="jobs" hidden>
+    <div class="forms">
+      <form id="job-form">
+        <h2>New job</h2>
+        <label>Name <input name="name" required></label>
+        <label>Customer <select name="customer_id" class="customer-select" required></select></label>
+        <button type="submit">Add job</button>
+      </form>
+      <form id="task-form">
+        <h2>Assign a task</h2>
+        <label>Job <select name="job_id" class="job-select" required></select></label>
+        <label>Task <input name="title" required></label>
+        <label>Assign to <input name="assignee" required></label>
+        <label>Instructions <textarea name="instructions" rows="2"></textarea></label>
+        <button type="submit">Assign</button>
+      </form>
+      <form id="expense-form">
+        <h2>Add an expense</h2>
+        <label>Job <select name="job_id" class="job-select" required></select></label>
+        <label>Description <input name="description" required></label>
+        <div class="row">
+          <label>Amount <input name="amount" inputmode="decimal" required></label>
+          <label>Date <input name="spent_on" type="date"></label>
+        </div>
+        <button type="submit">Add expense</button>
+      </form>
+    </div>
+    <div class="list">
+      <h2>Jobs</h2>
+      <div id="job-cards"></div>
+    </div>
+  </section>
+
+  <!-- Estimates -->
+  <section id="estimates" hidden>
+    <form id="estimate-form" class="wide">
+      <h2>New estimate</h2>
+      <div class="row">
+        <label>Customer <select name="customer_id" class="customer-select" required></select></label>
+        <label>Job <select name="job_id" class="job-select optional"></select></label>
+        <label>Sales tax % <input name="tax_rate_pct" inputmode="decimal" placeholder="0" size="6"></label>
+      </div>
+      <h3>Lines</h3>
+      <div id="line-rows"></div>
+      <button type="button" id="add-line" class="secondary">+ Add line</button>
+      <button type="submit">Create estimate</button>
+    </form>
+    <div class="list">
+      <h2>Estimates</h2>
+      <table><thead><tr><th>#</th><th>Customer</th><th>Created</th><th class="num">Subtotal</th><th class="num">Tax</th><th class="num">Total</th><th class="num">Profit</th><th></th></tr></thead>
+        <tbody id="estimate-rows"></tbody></table>
+    </div>
+  </section>
+
+  <!-- Invoices -->
+  <section id="invoices" hidden>
+    <div class="list full">
+      <h2>Invoices</h2>
+      <p class="hint">Invoices are created from an estimate (Estimates tab → Invoice).</p>
+      <table><thead><tr><th>#</th><th>Customer</th><th>Issued</th><th>Due</th><th>Status</th><th class="num">Total</th><th></th></tr></thead>
+        <tbody id="invoice-rows"></tbody></table>
+    </div>
+  </section>
+
+  <!-- Year-end report -->
+  <section id="reports" hidden>
+    <form id="report-form">
+      <h2>Year-end totals</h2>
+      <label>Year <input name="year" type="number" required></label>
+      <button type="submit">Show</button>
+    </form>
+    <div class="list">
+      <dl id="report-output"></dl>
+    </div>
+  </section>
+</main>
+
+<!-- A blank line row; app.js copies it for each line on the estimate form. -->
+<template id="line-template">
+  <div class="line-row">
+    <select name="catalog_item_id" class="catalog-select"></select>
+    <input name="description" placeholder="Description">
+    <input name="unit_cost" placeholder="Unit cost" inputmode="decimal" size="8">
+    <input name="quantity" placeholder="Qty" inputmode="decimal" size="5" required>
+    <button type="button" class="remove-line secondary" aria-label="Remove line">✕</button>
+  </div>
+</template>
+
+<script src="{{ url_for('web.static', filename='app.js') }}"></script>
+</body>
+</html>
