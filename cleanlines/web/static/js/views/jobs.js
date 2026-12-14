@@ -32,7 +32,7 @@ export function newJob(customers, customerId = null) {
   const customer = picker({
     label: "Customer", placeholder: "Search, or type a new name", value: customerId,
     items: customers.map((c) => ({ id: c.id, label: c.name, detail: [c.phones[0], address(c)].filter(Boolean).join(" · ") })),
-    newLabel: (text) => `Add "${text}" as a new customer`,
+    newLabel: (text) => (text ? `Add "${text}" as a new customer` : "Add a new customer"),
     onChange: ({ isNew }) => (newCustomer.hidden = !isNew),
   });
 

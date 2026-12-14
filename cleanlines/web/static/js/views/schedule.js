@@ -67,7 +67,6 @@ export async function schedulePage(view) {
   const undated = items.filter(({ work }) => !work.start_on && work.status !== "done");
   view.append(
     el("div", { className: "page-head" }, el("h1", {}, "Schedule"),
-      link("Subs", "#/subs", "button secondary"),
       openJobs.length ? button("Add work", () => editWork({ subs, jobs: openJobs }), "") : null),
     problems.length ? problemsCard(problems, subs) : "",
     toolbar, chart,
@@ -251,19 +250,33 @@ function editWork({ subs, job = null, jobs = null, item = null }) {
     label: "Job", placeholder: "Type to search",
     items: jobs.map(({ id, name, street }) => ({ id, label: name, detail: street ?? "" })),
   });
+  const newSub = el("div", { className: "fields", hidden: true },
+    el("label", {}, "Their trade", el("input", { name: "new_trade", placeholder: "Plumbing" })),
+    el("label", { className: "half" }, "Their phone", el("input", { name: "new_phone", type: "tel" })),
+    el("label", { className: "half" }, "Their email", el("input", { name: "new_email", type: "email" })));
   const whoPicker = picker({
-    label: "Who does it", placeholder: "Type a name or trade",
+    label: "Who does it", placeholder: "Type a name",
     items: [
       { id: "nobody", label: "Not decided yet" }, { id: "crew", label: "Our crew" },
       ...subs.map((sub) => ({ id: sub.id, label: sub.name, detail: sub.trade })),
     ],
     value: work.subcontractor_id ?? (work.own_crew ? "crew" : "nobody"),
-    newLabel: (text) => `Add "${text}" as a new sub`,
+    newLabel: (text) => (text ? `Add "${text}" as a new sub` : "Add a new sub"),
+    onChange: ({ isNew }) => (newSub.hidden = !isNew),
   });
-  let added = null;  // so that trying again after an error does not add the new sub twice
+
+  // If the sub saves but the work is refused, saving again must not add the sub twice.
+  let created = null;
+  async function saveSub(name) {
+    const typed = (field) => newSub.querySelector(`[name=${field}]`).value.trim();
+    const body = { name, trade: typed("new_trade"), phone: typed("new_phone") || null, email: typed("new_email") || null };
+    created = created ? await api.put(`/subcontractors/${created.id}`, body) : await api.post("/subcontractors", body);
+    return created.id;
+  }
+
   openForm({
     title: item ? `Edit ${work.title}` : "Add work",
-    before: [jobPicker?.node, whoPicker.node],
+    before: [jobPicker?.node, whoPicker.node, newSub],
     fields: [
       { name: "title", label: "Work", required: true, value: work.title, placeholder: "Plumbing rough-in" },
       { name: "scope", label: "Scope", type: "textarea", value: work.scope, placeholder: "What is included, and what is not",
@@ -275,10 +288,9 @@ function editWork({ subs, job = null, jobs = null, item = null }) {
     ],
     save: async (values) => {
       const choice = whoPicker.read();
-      if (choice.isNew && added?.name !== choice.text) added = await api.post("/subcontractors", { name: choice.text });
       const body = {
         ...values, scope: values.scope ?? "", own_crew: choice.id === "crew",
-        subcontractor_id: choice.isNew ? added.id : ["crew", "nobody"].includes(choice.id) ? null : choice.id,
+        subcontractor_id: choice.isNew ? await saveSub(choice.text) : ["crew", "nobody"].includes(choice.id) ? null : choice.id,
       };
       if (item) await api.patch(urlOf(item), body);
       else await api.post(`/jobs/${job?.id ?? jobPicker.read().id}/work-packages`, body);

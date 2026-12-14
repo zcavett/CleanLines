@@ -38,7 +38,7 @@ async function showPage() {
   const path = location.hash.slice(1) || "/";
   for (const item of document.querySelectorAll("nav a")) {
     const target = item.getAttribute("href").slice(1);
-    const isCurrent = target === "/" ? path === "/" : path.startsWith(target) || (target === "/schedule" && path.startsWith("/subs"));
+    const isCurrent = target === "/" ? path === "/" : path.startsWith(target);
     if (isCurrent) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   }

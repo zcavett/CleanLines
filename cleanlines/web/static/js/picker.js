@@ -9,7 +9,8 @@ let nextId = 1;
 // items:     [{ id, label, detail }]. detail is the small grey text; it is searched as well.
 // value:     the id chosen at the start, if any.
 // text:      what the box says at the start, when nothing is chosen.
-// newLabel:  (text) => "Add ...". Offers the typed text as something new. Optional.
+// newLabel:  (text) => "Add ...". Adds a last choice for something that is not listed yet. text is
+//            what was typed so far, perhaps nothing. Optional.
 // freeText:  true if typing without picking anything is fine too.
 // onChange:  called with the result of read() after every change.
 //
@@ -19,7 +20,8 @@ export function picker({
 }) {
   const id = `picker-${nextId++}`;
   let chosen = items.find((item) => item.id === value) ?? null;
-  let isNew = false;
+  let isNew = false;  // true while the box holds the name of something to add
+  let typed = false; // has the user typed since entering the box?
   let options = [];  // what the open list shows: [{ item }] or [{ item: null }] for "Add ..."
   let active = -1;   // which of them the arrow keys are on
 
@@ -36,8 +38,9 @@ export function picker({
 
   // A message set here stops the form from being submitted, and the browser shows it.
   function check() {
-    const missing = freeText ? !input.value.trim() : !chosen && !isNew;
+    const missing = freeText || isNew ? !input.value.trim() : !chosen;
     input.setCustomValidity(!missing ? ""
+      : isNew ? "Type a name."
       : freeText ? "Pick an item or type a description." : "Pick one from the list.");
   }
 
@@ -65,7 +68,7 @@ export function picker({
       return words.every((word) => haystack.includes(word));
     });
     options = matches.map((item) => ({ item }));
-    if (newLabel && search) options.push({ item: null });
+    if (newLabel && !isNew) options.push({ item: null });
 
     list.replaceChildren(...options.map(({ item }, index) => {
       const node = el("li", { id: `${id}-${index}`, className: item ? "" : "new" },
@@ -79,13 +82,15 @@ export function picker({
     list.hidden = options.length === 0;
     input.setAttribute("aria-expanded", String(!list.hidden));
     // Where typing alone is fine, Enter must not swap the typed text for a match.
-    highlight(freeText ? -1 : 0);
+    highlight(freeText || isNew ? -1 : 0);
   }
 
   function choose(index) {
     chosen = options[index].item;
     isNew = chosen === null;
     if (chosen) input.value = chosen.label;
+    else if (!typed) input.value = "";  // "Add a new ..." from the full list: now type the name
+    typed = isNew;
     close();
     check();
     onChange(read());
@@ -93,13 +98,14 @@ export function picker({
 
   input.oninput = () => {
     chosen = null;  // the text no longer matches what was picked
-    isNew = false;
+    typed = true;
     open(input.value.trim());
     check();
     onChange(read());
   };
   input.onfocus = () => {
     input.select();  // typing replaces the old choice
+    typed = isNew;
     open(chosen || isNew ? "" : input.value.trim());
   };
   input.onclick = () => { if (list.hidden) open(chosen || isNew ? "" : input.value.trim()); };

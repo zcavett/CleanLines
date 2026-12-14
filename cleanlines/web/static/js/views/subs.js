@@ -52,8 +52,7 @@ export async function subsPage(view) {
     search.timer = setTimeout(() => draw(search.value.trim()).catch(showError), 250);
   };
   view.append(
-    link("Schedule", "#/schedule", "back"),
-    el("div", { className: "page-head" }, el("h1", {}, "Subcontractors"), search, button("New subcontractor", () => editSub(), "")),
+    el("div", { className: "page-head" }, el("h1", {}, "Subcontractors"), search, button("New sub", () => editSub(), "")),
     el("section", { className: "card" }, list));
   await draw();
 }
