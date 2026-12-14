@@ -30,9 +30,13 @@ export function timeline({ lanes, start, weeks, text, onOpen, onMove, compact = 
   node.style.setProperty("--now", now);
   if (now >= 0 && now < days) node.classList.add("has-today");
   // This runs once the chart is on the page, and again whenever its width changes.
+  // Only the width matters. fitText itself changes the height, and reacting to that as well would
+  // make it run again and again, for ever.
   let isFirst = true;
+  let fittedWidth = null;
   new ResizeObserver(() => {
-    if (!node.isConnected) return;
+    if (!node.isConnected || node.clientWidth === fittedWidth) return;
+    fittedWidth = node.clientWidth;
     fitText();
     if (isFirst) {
       // Start at yesterday, or wherever the user had scrolled to before the chart was redrawn.
@@ -63,6 +67,7 @@ export function timeline({ lanes, start, weeks, text, onOpen, onMove, compact = 
     const available = node.querySelector(".track").clientWidth / days;
     let widest = 0;
     for (const { node: bar, length } of bars) {
+      bar.classList.remove("no-text");  // hidden text has no width, so it must show to be measured
       bar.style.width = "min-content";  // as narrow as its longest word
       const needed = (bar.offsetWidth + 4) / length;  // 4: the gaps between bars, and rounding
       bar.style.width = "";
