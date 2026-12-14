@@ -1,24 +1,25 @@
 """Invoice endpoints, mounted at /api/invoices.
 
-Invoices are created from an estimate (POST /api/estimates/<id>/invoice), so there is no
-POST on the collection here. Changes after that go through change orders.
+Invoices are created from an approved estimate (POST /api/estimates/<id>/invoice) or from
+change orders (POST /api/jobs/<id>/invoice), so there is no POST on the collection here.
 """
+from datetime import date
+from uuid import UUID
+
 from flask import Blueprint, request
 from flask.views import MethodView
 
-from cleanlines.database.repositories import CatalogRepository, InvoiceRepository
-from cleanlines.schemas import ChangeOrderSchema, InvoiceFilterSchema, InvoiceSchema, PaymentSchema
-from cleanlines.services import billing
+from cleanlines.database.repositories import InvoiceRepository
+from cleanlines.schemas import InvoiceFilterSchema, InvoiceSchema, PaymentSchema
+from cleanlines.services import billing, pricing
 
-from .dependencies import get_database
+from .dependencies import get_database, record_job_event
 
 blueprint = Blueprint("invoices", __name__)
 
 invoice_schema = InvoiceSchema()
 invoice_list_schema = InvoiceSchema(many=True)
 invoice_filter_schema = InvoiceFilterSchema()
-change_order_schema = ChangeOrderSchema()
-change_order_list_schema = ChangeOrderSchema(many=True)
 payment_schema = PaymentSchema()
 
 
@@ -40,16 +41,20 @@ class InvoiceListAPI(MethodView):
                   type: array
                   items: InvoiceSchema
         """
-        filters = invoice_filter_schema.load(request.args)  # ?status=paid -> InvoiceStatus.PAID
+        filters = invoice_filter_schema.load(request.args)
         with get_database().session() as session:
-            invoices = InvoiceRepository(session).list(status=filters.status)
+            invoices = InvoiceRepository(session).list(customer_id=filters.customer_id, job_id=filters.job_id)
+            # "paid" and "overdue" are calculated, not columns, so the database cannot filter by
+            # them. Filtering here is fine for the few hundred invoices a small shop has.
+            if filters.status is not None:
+                invoices = [i for i in invoices if billing.invoice_state(i, date.today()) == filters.status]
             return invoice_list_schema.dump(invoices)
 
 
 class InvoiceAPI(MethodView):
     """One invoice: /api/invoices/<invoice_id>"""
 
-    def get(self, invoice_id: int):
+    def get(self, invoice_id: UUID):
         """
         ---
         summary: Get an invoice
@@ -63,135 +68,126 @@ class InvoiceAPI(MethodView):
             invoice = InvoiceRepository(session).get(invoice_id)
             return invoice_schema.dump(invoice)
 
-    def delete(self, invoice_id: int):
+    def delete(self, invoice_id: UUID):
         """
         ---
-        summary: Delete an invoice
+        summary: Delete a draft invoice
+        description: Invoices that have been sent are voided instead, which keeps the record.
         responses:
           204:
             description: Deleted
         """
         with get_database().session() as session:
             repository = InvoiceRepository(session)
-            repository.delete(repository.get(invoice_id))
+            invoice = repository.get(invoice_id)
+            billing.check_invoice_can_be_deleted(invoice)
+            record_job_event(session, invoice.job_id, f"Draft invoice #{invoice.number} deleted")
+            repository.delete(invoice)
         return "", 204
 
 
-class ChangeOrderListAPI(MethodView):
-    """An invoice's change orders: /api/invoices/<invoice_id>/change-orders"""
+class InvoiceSendAPI(MethodView):
+    """/api/invoices/<invoice_id>/send"""
 
-    def get(self, invoice_id: int):
+    def post(self, invoice_id: UUID):
         """
         ---
-        summary: List an invoice's change orders
+        summary: Mark an invoice as sent to the customer
+        description: Does not email it. Print it or save it as a PDF from the web page.
         responses:
           200:
-            content:
-              application/json:
-                schema:
-                  type: array
-                  items: ChangeOrderSchema
-        """
-        with get_database().session() as session:
-            invoice = InvoiceRepository(session).get(invoice_id)
-            return change_order_list_schema.dump(invoice.change_orders)
-
-    def post(self, invoice_id: int):
-        """
-        ---
-        summary: Add a change order
-        description: Only approved change orders count toward the invoice total.
-        requestBody:
-          content:
-            application/json:
-              schema: ChangeOrderSchema
-        responses:
-          201:
-            content:
-              application/json:
-                schema: ChangeOrderSchema
-        """
-        change_order = change_order_schema.load(request.get_json())  # an unsaved ChangeOrder
-        with get_database().session() as session:
-            invoice = InvoiceRepository(session).get(invoice_id)
-            billing.apply_catalog_prices(change_order.line_items, CatalogRepository(session))
-            # Added through the invoice (the aggregate root), not saved on its own.
-            invoice.change_orders.append(change_order)
-            session.flush()  # assigns change_order.id
-            return change_order_schema.dump(change_order), 201
-
-
-class ChangeOrderApprovalAPI(MethodView):
-    """/api/invoices/<invoice_id>/change-orders/<change_order_id>/approve"""
-
-    def post(self, invoice_id: int, change_order_id: int):
-        """
-        ---
-        summary: Approve a change order
-        responses:
-          200:
-            description: The invoice, with totals that now include the change order
             content:
               application/json:
                 schema: InvoiceSchema
         """
         with get_database().session() as session:
             invoice = InvoiceRepository(session).get(invoice_id)
-            change_order = billing.find_change_order(invoice, change_order_id)
-            billing.approve_change_order(change_order)
+            billing.send_invoice(invoice)
+            record_job_event(session, invoice.job_id, f"Invoice #{invoice.number} sent")
             return invoice_schema.dump(invoice)
 
 
-class InvoicePaymentAPI(MethodView):
-    """/api/invoices/<invoice_id>/payment"""
+class InvoiceVoidAPI(MethodView):
+    """/api/invoices/<invoice_id>/void"""
 
-    def post(self, invoice_id: int):
+    def post(self, invoice_id: UUID):
         """
         ---
-        summary: Mark an invoice paid
+        summary: Cancel an invoice but keep the record
+        description: What it billed can then be invoiced again. Not possible once it has payments.
+        responses:
+          200:
+            content:
+              application/json:
+                schema: InvoiceSchema
+        """
+        with get_database().session() as session:
+            invoice = InvoiceRepository(session).get(invoice_id)
+            billing.void_invoice(invoice)
+            record_job_event(session, invoice.job_id, f"Invoice #{invoice.number} voided")
+            return invoice_schema.dump(invoice)
+
+
+class PaymentListAPI(MethodView):
+    """An invoice's payments: /api/invoices/<invoice_id>/payments"""
+
+    def post(self, invoice_id: UUID):
+        """
+        ---
+        summary: Record a payment
+        description: Every field is optional. Leave out amount to pay the whole balance.
         requestBody:
           required: false
           content:
             application/json:
               schema: PaymentSchema
         responses:
-          200:
+          201:
+            description: The invoice, with its new balance
             content:
               application/json:
                 schema: InvoiceSchema
         """
         body = request.get_json() if request.content_length else {}  # optional body, see estimates.py
-        payment = payment_schema.load(body)
+        payment = payment_schema.load(body)  # an unsaved Payment
         with get_database().session() as session:
             invoice = InvoiceRepository(session).get(invoice_id)
-            billing.mark_paid(invoice, payment.paid_on)
-            return invoice_schema.dump(invoice)
+            billing.record_payment(invoice, payment)
+            session.flush()  # assigns payment.id
+            record_job_event(
+                session, invoice.job_id,
+                f"Payment of ${pricing.to_money(payment.amount):,.2f} received on invoice #{invoice.number}",
+            )
+            return invoice_schema.dump(invoice), 201
 
 
-class InvoiceSendAPI(MethodView):
-    """/api/invoices/<invoice_id>/send"""
+class PaymentAPI(MethodView):
+    """One payment: /api/invoices/<invoice_id>/payments/<payment_id>"""
 
-    def post(self, invoice_id: int):
+    def delete(self, invoice_id: UUID, payment_id: UUID):
         """
         ---
-        summary: Send an invoice to the customer
-        description: Not built yet; returns 501.
+        summary: Remove a payment, e.g. a bounced check or a typing mistake
         responses:
-          501:
-            description: Not implemented
+          200:
+            description: The invoice, with its new balance
+            content:
+              application/json:
+                schema: InvoiceSchema
         """
         with get_database().session() as session:
             invoice = InvoiceRepository(session).get(invoice_id)
-            billing.send_invoice(invoice)  # raises NotImplementedError -> 501
+            payment = billing.find_payment(invoice, payment_id)
+            invoice.payments.remove(payment)  # delete-orphan: leaving the list deletes the row
+            record_job_event(
+                session, invoice.job_id, f"Payment of ${payment.amount:,.2f} removed from invoice #{invoice.number}"
+            )
             return invoice_schema.dump(invoice)
 
 
 blueprint.add_url_rule("", view_func=InvoiceListAPI.as_view("invoice_list"))
-blueprint.add_url_rule("/<int:invoice_id>", view_func=InvoiceAPI.as_view("invoice"))
-blueprint.add_url_rule("/<int:invoice_id>/change-orders", view_func=ChangeOrderListAPI.as_view("change_order_list"))
-blueprint.add_url_rule(
-    "/<int:invoice_id>/change-orders/<int:change_order_id>/approve",
-    view_func=ChangeOrderApprovalAPI.as_view("change_order_approval"),
-)
-blueprint.add_url_rule("/<int:invoice_id>/payment", view_func=InvoicePaymentAPI.as_view("invoice_payment"))
-blueprint.add_url_rule("/<int:invoice_id>/send", view_func=InvoiceSendAPI.as_view("invoice_send"))
+blueprint.add_url_rule("/<uuid:invoice_id>", view_func=InvoiceAPI.as_view("invoice"))
+blueprint.add_url_rule("/<uuid:invoice_id>/send", view_func=InvoiceSendAPI.as_view("invoice_send"))
+blueprint.add_url_rule("/<uuid:invoice_id>/void", view_func=InvoiceVoidAPI.as_view("invoice_void"))
+blueprint.add_url_rule("/<uuid:invoice_id>/payments", view_func=PaymentListAPI.as_view("payment_list"))
+blueprint.add_url_rule("/<uuid:invoice_id>/payments/<uuid:payment_id>", view_func=PaymentAPI.as_view("payment"))

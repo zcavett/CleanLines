@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CleanLines</title>
+  <link rel="icon" href="data:,">  {# no icon yet; this stops the browser asking for one #}
+  <link rel="stylesheet" href="{{ url_for('web.static', filename='style.css') }}">
+  <script type="module" src="{{ url_for('web.static', filename='js/print.js') }}"></script>
+</head>
+<body class="print">
+<div class="print-bar">
+  <button type="button" id="back" class="secondary">Back</button>
+  <button type="button" id="print">Print or save as PDF</button>
+</div>
+{# data-... attributes hand values from the server to print.js. #}
+<article id="page" data-kind="{{ kind }}" data-record-id="{{ record_id }}">
+  <div class="print-company"><strong>{{ company_name }}</strong><span>{{ company_details }}</span></div>
+</article>
+</body>
+</html>

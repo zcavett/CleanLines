@@ -6,6 +6,8 @@ The spec is built from two sources, so it stays in step with the code:
 Schema names in that YAML, such as "CustomerSchema", are converted from the marshmallow
 classes by apispec's MarshmallowPlugin.
 """
+import re
+
 from apispec import APISpec, yaml_utils
 from apispec.ext.marshmallow import MarshmallowPlugin
 from flask import Blueprint, Flask, current_app, url_for
@@ -14,13 +16,16 @@ from flask.views import MethodView
 blueprint = Blueprint("docs", __name__)
 
 # Blueprints whose routes are documented. Matches the API blueprints registered in app.py.
-DOCUMENTED_BLUEPRINTS = ("customers", "catalog", "jobs", "estimates", "invoices", "reports")
+DOCUMENTED_BLUEPRINTS = (
+    "session", "dashboard", "customers", "catalog", "jobs", "photos", "change_orders", "estimates", "invoices",
+    "reports", "schedule", "subcontractors", "work_packages",
+)
 
 
 def build_spec(app: Flask) -> dict:
     spec = APISpec(
         title="CleanLines API",
-        version="0.1.0",
+        version="0.2.0",
         openapi_version="3.0.3",
         plugins=[MarshmallowPlugin()],
     )
@@ -39,14 +44,17 @@ def build_spec(app: Flask) -> dict:
                 response.setdefault("description", "OK")
             operations[method.lower()] = operation
 
-        # Flask writes path parameters as <int:customer_id>; OpenAPI wants {customer_id}.
-        path = rule.rule
-        for name in rule.arguments:
-            path = path.replace(f"<int:{name}>", "{" + name + "}").replace(f"<{name}>", "{" + name + "}")
-        parameters = [
-            {"in": "path", "name": name, "required": True, "schema": {"type": "integer"}}
-            for name in sorted(rule.arguments)
-        ]
+        # Flask writes path parameters as <uuid:customer_id>; OpenAPI wants {customer_id}.
+        path = re.sub(r"<(?:[^:<>]+:)?(\w+)>", r"{\1}", rule.rule)
+        parameters = []
+        for converter, name in re.findall(r"<(?:([^:<>]+):)?(\w+)>", rule.rule):
+            if converter == "uuid":
+                schema = {"type": "string", "format": "uuid"}
+            elif converter.startswith("int"):
+                schema = {"type": "integer"}
+            else:
+                schema = {"type": "string"}
+            parameters.append({"in": "path", "name": name, "required": True, "schema": schema})
         spec.path(path=path, operations=operations, parameters=parameters)
     return spec.to_dict()
 

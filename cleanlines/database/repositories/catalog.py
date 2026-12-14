@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,13 +17,13 @@ class CatalogRepository:
         self.session.flush()  # fills in item.id
         return item
 
-    def get(self, item_id: int) -> CatalogItem:
+    def get(self, item_id: UUID) -> CatalogItem:
         item = self.session.get(CatalogItem, item_id)
         if item is None:
             raise NotFound(f"Catalog item {item_id} not found")
         return item
 
-    def replace(self, item_id: int, item: CatalogItem) -> CatalogItem:
+    def replace(self, item_id: UUID, item: CatalogItem) -> CatalogItem:
         """Overwrite the stored catalog item with an unsaved one, e.g. from a PUT request.
 
         session.merge() copies every value from the unsaved object onto the stored row with

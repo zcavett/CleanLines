@@ -7,7 +7,7 @@ Sales tax is then added on top for lines marked taxable.
 """
 from decimal import ROUND_HALF_UP, Decimal
 
-from cleanlines.database.models import CatalogItem, Estimate, Invoice, LineItem
+from cleanlines.database.models import CatalogItem, ChangeOrder, Estimate, Invoice, LineItem
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0")
@@ -34,35 +34,45 @@ def line_price(line: LineItem) -> Decimal:
     return to_money(with_markup(line.quantity * line.unit_cost, line.markup_pct))
 
 
-def billable_lines(document: Estimate | Invoice) -> list[LineItem]:
-    """The lines a customer is charged for: the document's own lines, plus, on an
-    invoice, the lines of every approved change order."""
-    lines = list(document.line_items)
+# Everything below works on any document that has line_items.
+Document = Estimate | Invoice | ChangeOrder
+
+
+def _add_up(document: Document, amount_of, taxable_only: bool = False) -> Decimal:
+    """Sum amount_of(line) over a document's lines. amount_of is line_price or line_cost.
+
+    An invoice differs from the others in two ways: it bills only billed_pct of its own lines
+    (30 for a 30% deposit), and it adds its change orders in full. A percentage can leave part
+    of a cent, so three 33.33 / 33.33 / 33.34 invoices may differ from the estimate by a cent.
+    """
+    def add_lines(lines: list[LineItem]) -> Decimal:
+        return sum((amount_of(line) for line in lines if line.taxable or not taxable_only), ZERO)
+
+    amount = add_lines(document.line_items)
     if isinstance(document, Invoice):
+        amount = to_money(amount * document.billed_pct / 100)
         for change_order in document.change_orders:
-            if change_order.approved:
-                lines.extend(change_order.line_items)
-    return lines
+            amount += add_lines(change_order.line_items)
+    return amount
 
 
-def subtotal(document: Estimate | Invoice) -> Decimal:
-    return sum((line_price(line) for line in billable_lines(document)), ZERO)
+def subtotal(document: Document) -> Decimal:
+    return _add_up(document, line_price)
 
 
 def sales_tax(document: Estimate | Invoice) -> Decimal:
-    taxable = sum((line_price(line) for line in billable_lines(document) if line.taxable), ZERO)
-    return to_money(taxable * document.tax_rate_pct / 100)
+    return to_money(_add_up(document, line_price, taxable_only=True) * document.tax_rate_pct / 100)
 
 
 def total(document: Estimate | Invoice) -> Decimal:
     return subtotal(document) + sales_tax(document)
 
 
-def cost(document: Estimate | Invoice) -> Decimal:
-    return sum((line_cost(line) for line in billable_lines(document)), ZERO)
+def cost(document: Document) -> Decimal:
+    return _add_up(document, line_cost)
 
 
-def profit(document: Estimate | Invoice) -> Decimal:
+def profit(document: Document) -> Decimal:
     return subtotal(document) - cost(document)
 
 

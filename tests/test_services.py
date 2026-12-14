@@ -1,14 +1,37 @@
 """Business rules, tested on unsaved models: no database or HTTP needed."""
+import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal as D
 
-from cleanlines.database.models import CatalogItem, ChangeOrder, Estimate, Expense, ItemKind, LineItem
-from cleanlines.services import billing, pricing, reports
+from cleanlines.database.models import (
+    CatalogItem, ChangeOrder, Estimate, EstimateStatus, Expense, ItemKind, Job, JobStatus,
+    LineItem, Payment, PaymentMethod, Subcontractor, Task, WorkPackage, WorkStatus,
+)
+from cleanlines.errors import Conflict, UnreadableImage
+from cleanlines.services import accounts, billing, jobs, photos, pricing, reports, schedule, workflow
+from cleanlines.services.billing import InvoiceState
+from cleanlines.storage import LocalStorage
+from tests.pictures import make_picture
 
 
 def labor() -> CatalogItem:
     return CatalogItem(id=1, name="Labor", kind=ItemKind.SERVICE, unit="hour", cost=D("40"), markup_pct=D("50"))
+
+
+def approved_estimate() -> Estimate:
+    """10 hours of labor: 600.00 plus 8% tax = 648.00"""
+    return Estimate(id=5, customer_id=1, job_id=1, created=date(2026, 3, 1), tax_rate_pct=D("8"),
+                    status=EstimateStatus.APPROVED, line_items=[billing.line_from_catalog(labor(), D("10"))])
+
+
+def trim(approved: bool = True) -> ChangeOrder:
+    line = LineItem(description="Trim", quantity=D("1"), unit_cost=D("100"), markup_pct=D("0"), taxable=True)
+    return ChangeOrder(id=9, description="Extra trim", created=date(2026, 3, 5), approved=approved, line_items=[line])
+
+
+def payment(amount: str | None, paid_on: date = date(2026, 4, 1)) -> Payment:
+    return Payment(amount=None if amount is None else D(amount), paid_on=paid_on, method=PaymentMethod.CHECK)
 
 
 class PricingTest(unittest.TestCase):
@@ -31,20 +54,276 @@ class PricingTest(unittest.TestCase):
 
 
 class BillingTest(unittest.TestCase):
-    def test_invoice_copies_lines_and_counts_only_approved_change_orders(self):
-        estimate = Estimate(id=5, customer_id=1, created=date(2026, 3, 1), tax_rate_pct=D("8"),
-                            line_items=[billing.line_from_catalog(labor(), D("10"))])
+    def test_invoice_copies_lines(self):
+        estimate = approved_estimate()
         invoice = billing.create_invoice_from_estimate(estimate, issued=date(2026, 3, 10))
-        self.assertEqual(invoice.due, date(2026, 4, 9))
-        self.assertEqual(invoice.estimate_id, 5)
+        self.assertEqual((invoice.due, invoice.estimate_id), (date(2026, 4, 9), 5))
         self.assertIsNot(invoice.line_items[0], estimate.line_items[0])
+        self.assertEqual(pricing.total(invoice), D("648.00"))
 
-        trim = LineItem(description="Trim", quantity=D("1"), unit_cost=D("100"), markup_pct=D("0"), taxable=True)
-        invoice.change_orders.append(ChangeOrder(description="Extra trim", created=date(2026, 3, 5),
-                                                 approved=False, line_items=[trim]))
-        self.assertEqual(pricing.subtotal(invoice), D("600.00"))
-        billing.approve_change_order(invoice.change_orders[0])
-        self.assertEqual(pricing.subtotal(invoice), D("700.00"))
+    def test_only_approved_estimates_can_be_invoiced(self):
+        for status in (EstimateStatus.DRAFT, EstimateStatus.SENT, EstimateStatus.DECLINED):
+            estimate = approved_estimate()
+            estimate.status = status
+            with self.assertRaises(Conflict):
+                billing.create_invoice_from_estimate(estimate, date(2026, 3, 10))
+
+    def test_progress_billing_never_exceeds_the_estimate(self):
+        estimate, issued = approved_estimate(), date(2026, 3, 10)
+        deposit = billing.create_invoice_from_estimate(estimate, issued, percent=D("30"))
+        self.assertEqual((pricing.subtotal(deposit), pricing.total(deposit)), (D("180.00"), D("194.40")))
+        with self.assertRaises(Conflict):
+            billing.create_invoice_from_estimate(estimate, issued, percent=D("71"), previous_invoices=[deposit])
+        final = billing.create_invoice_from_estimate(estimate, issued, previous_invoices=[deposit])  # the rest
+        self.assertEqual(final.billed_pct, D("70"))
+        self.assertEqual(pricing.total(deposit) + pricing.total(final), pricing.total(estimate))
+        with self.assertRaises(Conflict):
+            billing.create_invoice_from_estimate(estimate, issued, previous_invoices=[deposit, final])
+        billing.void_invoice(final)  # a void invoice frees up what it billed
+        self.assertEqual(billing.percent_left_to_bill([deposit, final]), D("70"))
+
+    def test_change_orders_bill_in_full_on_a_progress_invoice(self):
+        invoice = billing.create_invoice_from_estimate(
+            approved_estimate(), date(2026, 3, 10), percent=D("50"), change_orders=[trim()])
+        self.assertEqual(pricing.subtotal(invoice), D("400.00"))  # half of 600, plus all of 100
+        with self.assertRaises(Conflict):
+            billing.create_invoice_from_estimate(approved_estimate(), date(2026, 3, 10), change_orders=[trim(False)])
+        billed = trim()
+        billed.invoice_id = 3
+        with self.assertRaises(Conflict):
+            billing.create_invoice_from_estimate(approved_estimate(), date(2026, 3, 10), change_orders=[billed])
+
+    def test_payments_and_invoice_state(self):
+        invoice = billing.create_invoice_from_estimate(approved_estimate(), date(2026, 3, 10))  # due April 9
+        before, after = date(2026, 4, 1), date(2026, 4, 10)
+        self.assertEqual(billing.invoice_state(invoice, after), InvoiceState.DRAFT)
+        billing.send_invoice(invoice)
+        self.assertEqual(billing.invoice_state(invoice, before), InvoiceState.SENT)
+        self.assertEqual(billing.invoice_state(invoice, after), InvoiceState.OVERDUE)
+        billing.record_payment(invoice, payment("48"))
+        self.assertEqual(billing.invoice_state(invoice, before), InvoiceState.PARTIAL)
+        with self.assertRaises(Conflict):
+            billing.record_payment(invoice, payment("600.01"))
+        with self.assertRaises(Conflict):
+            billing.void_invoice(invoice)
+        self.assertEqual(billing.record_payment(invoice, payment(None)).amount, D("600.00"))
+        self.assertEqual(billing.invoice_state(invoice, after), InvoiceState.PAID)
+        with self.assertRaises(Conflict):
+            billing.record_payment(invoice, payment(None))
+
+    def test_approved_estimates_are_locked(self):
+        estimate = approved_estimate()
+        for change in (billing.check_estimate_can_change, billing.decline_estimate, billing.send_estimate):
+            with self.assertRaises(Conflict):
+                change(estimate)
+        billing.reopen_estimate(estimate, [])
+        self.assertEqual(estimate.status, EstimateStatus.DRAFT)
+
+
+class JobsTest(unittest.TestCase):
+    def test_summary(self):
+        job = Job(id=1, name="Kitchen", customer_id=1, status=JobStatus.IN_PROGRESS)
+        job.change_orders = [trim(), trim(approved=False)]
+        job.expenses = [Expense(spent_on=date(2026, 3, 2), description="Paint", amount=D("150"))]
+        declined = approved_estimate()
+        declined.status = EstimateStatus.DECLINED
+        deposit = billing.create_invoice_from_estimate(approved_estimate(), date(2026, 3, 10), percent=D("50"))
+        billing.record_payment(deposit, payment("100"))
+        draft = billing.create_invoice_from_estimate(approved_estimate(), date(2026, 3, 10), percent=D("10"))
+
+        summary = jobs.summarize(job, [approved_estimate(), declined], [deposit, draft])
+        self.assertEqual((summary.contract, summary.expected_cost), (D("700.00"), D("500.00")))
+        self.assertEqual((summary.invoiced, summary.left_to_invoice), (D("300.00"), D("400.00")))
+        self.assertEqual((summary.expenses, summary.margin_to_date), (D("150"), D("150.00")))
+        self.assertEqual((summary.collected, summary.balance_due), (D("100"), D("224.00")))
+
+    def test_approval_never_moves_a_job_backwards(self):
+        job = Job(status=JobStatus.LEAD)
+        jobs.advance_on_approval(job)
+        self.assertEqual(job.status, JobStatus.APPROVED)
+        job.status = JobStatus.COMPLETED
+        jobs.advance_on_approval(job)
+        self.assertEqual(job.status, JobStatus.COMPLETED)
+
+
+class WorkflowTest(unittest.TestCase):
+    TODAY = date(2026, 4, 1)
+
+    def step(self, status, estimates=(), invoices=(), **job):
+        found = workflow.next_step(Job(id=1, status=status, **job), list(estimates), list(invoices), self.TODAY)
+        return (found.text, found.urgency.value) if found else None
+
+    def test_before_approval(self):
+        def estimate(status, valid_until=None):
+            result = approved_estimate()
+            result.status, result.valid_until = status, valid_until
+            return result
+        lead, sent = JobStatus.LEAD, EstimateStatus.SENT
+        self.assertEqual(self.step(lead), ("Write the estimate", "to_do"))
+        self.assertEqual(self.step(lead, [estimate(EstimateStatus.DECLINED)]), ("Write the estimate", "to_do"))
+        self.assertEqual(self.step(lead, [estimate(EstimateStatus.DRAFT)]), ("Send the estimate", "to_do"))
+        self.assertEqual(self.step(lead, [estimate(sent, date(2026, 4, 1))]), ("Waiting for an answer", "waiting"))
+        self.assertEqual(self.step(lead, [estimate(sent, date(2026, 3, 31))])[1], "late")
+
+    def test_scheduling_and_work(self):
+        approved, working = JobStatus.APPROVED, JobStatus.IN_PROGRESS
+        self.assertEqual(self.step(approved), ("Schedule the work", "to_do"))
+        self.assertEqual(self.step(approved, start_on=date(2026, 4, 5)), ("Starts Apr 5", "waiting"))
+        self.assertEqual(self.step(approved, start_on=date(2026, 3, 5)), ("Was due to start Mar 5", "late"))
+        late, soon = Task(title="Prime", due_on=date(2026, 3, 30), done=False), Task(title="Paint", done=False)
+        self.assertEqual(self.step(working, tasks=[late, soon]), ("Overdue: Prime", "late"))
+        late.done = True
+        self.assertEqual(self.step(working, tasks=[late, soon]), ("Paint", "to_do"))
+        self.assertEqual(self.step(working, end_on=date(2026, 3, 1)), ("Was due to finish Mar 1", "late"))
+
+    def test_getting_paid_comes_first(self):
+        estimate, done = approved_estimate(), JobStatus.COMPLETED
+        self.assertEqual(self.step(done, [estimate]), ("Invoice the last $600", "to_do"))
+        invoice = billing.create_invoice_from_estimate(estimate, date(2026, 3, 20))  # due April 19
+        invoice.number = 7
+        self.assertEqual(self.step(done, [estimate], [invoice]), ("Send invoice #7", "to_do"))
+        billing.send_invoice(invoice)
+        self.assertEqual(self.step(done, [estimate], [invoice]), ("Waiting for $648", "waiting"))
+        invoice.due = date(2026, 3, 31)
+        for status in (JobStatus.IN_PROGRESS, done, JobStatus.CLOSED):
+            self.assertEqual(self.step(status, [estimate], [invoice]), ("$648 overdue", "late"))
+        billing.record_payment(invoice, payment(None))
+        self.assertEqual(self.step(done, [estimate], [invoice])[0], "Paid up. Close the job")
+        self.assertIsNone(self.step(JobStatus.CLOSED, [estimate], [invoice]))
+
+
+class ScheduleTest(unittest.TestCase):
+    TODAY = date(2026, 4, 1)
+
+    def work(self, start=None, days=1, **values):
+        values = {"title": "Tile", "status": WorkStatus.PLANNED, "own_crew": False,
+                  "created_at": datetime(2026, 1, 1), **values}
+        if start is not None:
+            values["start_on"] = self.TODAY + timedelta(days=start)
+            values["end_on"] = values["start_on"] + timedelta(days=days - 1)
+        return WorkPackage(**values)
+
+    def job(self, *work, name="Bath", status=JobStatus.IN_PROGRESS):
+        return Job(id=name, name=name, status=status, work_packages=list(work))
+
+    def warnings(self, jobs, insured=date(2027, 1, 1)):
+        sub = Subcontractor(id=7, name="Ace", insurance_expires_on=insured)
+        items = schedule.build_schedule(jobs, [sub], self.TODAY)
+        return [[warning.kind.value for warning in item.warnings] for item in items]
+
+    def test_a_yes_holds_only_for_the_dates_it_was_given_for(self):
+        for change in ({"start_on": date(2026, 4, 8)}, {"subcontractor_id": 8}, {"end_on": date(2026, 4, 30)}):
+            work = self.work(9, 3, subcontractor_id=7, status=WorkStatus.CONFIRMED)
+            schedule.update_work(work, change)
+            self.assertEqual(work.status, WorkStatus.PLANNED, change)
+        work = self.work(9, 3, subcontractor_id=7, status=WorkStatus.CONFIRMED)
+        schedule.update_work(work, {"scope": "More detail", "start_on": work.start_on})
+        self.assertEqual(work.status, WorkStatus.CONFIRMED)
+
+    def test_impossible_changes_are_refused(self):
+        work = self.work()
+        for change in ({"status": WorkStatus.ASKED}, {"end_on": date(2026, 4, 3)},
+                       {"own_crew": True, "subcontractor_id": 7},
+                       {"subcontractor_id": 7, "status": WorkStatus.CONFIRMED},
+                       {"start_on": date(2026, 4, 9), "end_on": date(2026, 4, 8)}):
+            with self.assertRaises(Conflict, msg=change):
+                schedule.update_work(self.work(), change)
+        schedule.update_work(work, {"start_on": date(2026, 4, 9)})
+        self.assertEqual(work.end_on, date(2026, 4, 9))  # no end given: one day
+
+    def test_double_booking_needs_two_won_jobs_and_shared_days(self):
+        one = self.job(self.work(10, 3, subcontractor_id=7))
+        def other(start, name="Kitchen", status=JobStatus.APPROVED, **work):
+            return self.job(self.work(start, 3, **{"subcontractor_id": 7, **work}), name=name, status=status)
+        self.assertEqual(self.warnings([one, other(12)]), [["double_booked"], ["double_booked"]])
+        self.assertEqual(self.warnings([one, other(13)]), [[], []])  # the day after is fine
+        self.assertEqual(self.warnings([one, other(12, status=JobStatus.ESTIMATING)]), [[], []])
+        self.assertEqual(self.warnings([one, other(12, status=JobStatus.LOST)]), [[], []])
+        self.assertEqual(self.warnings([one, other(12, subcontractor_id=8)]), [[], []])
+        self.assertEqual(self.warnings([one, other(12, status=JobStatus.APPROVED) , ]), [["double_booked"]] * 2)
+        same_job = self.job(self.work(10, subcontractor_id=7), self.work(10, subcontractor_id=7))
+        self.assertEqual(self.warnings([same_job]), [[], []])
+        nobody = [self.job(self.work(20)), self.job(self.work(20), name="Kitchen")]
+        self.assertEqual(self.warnings(nobody), [[], []])  # "no sub yet" twice is not a clash
+
+    def test_warnings(self):
+        def found(work, **kwargs):
+            return self.warnings([self.job(work)], **kwargs)[0]
+        self.assertEqual(found(self.work(-3, 2, subcontractor_id=7, status=WorkStatus.CONFIRMED)), ["late"])
+        self.assertEqual(found(self.work(-3, 2, status=WorkStatus.DONE)), [])
+        self.assertEqual((found(self.work(14)), found(self.work(15))), (["unassigned"], []))
+        self.assertEqual(found(self.work(7, subcontractor_id=7, status=WorkStatus.ASKED)), ["unconfirmed"])
+        self.assertEqual(found(self.work(7, subcontractor_id=7, status=WorkStatus.CONFIRMED)), [])
+        self.assertEqual(found(self.work(1, own_crew=True)), [])
+        confirmed = self.work(5, 3, subcontractor_id=7, status=WorkStatus.CONFIRMED)  # April 6 to 8
+        self.assertEqual(found(confirmed, insured=date(2026, 4, 8)), [])
+        for insured in (None, date(2026, 3, 1), date(2026, 4, 7)):
+            self.assertEqual(found(confirmed, insured=insured), ["insurance"])
+
+    def test_next_step_mentions_subs(self):
+        def step(*work):
+            return workflow.next_step(self.job(*work), [], [], self.TODAY).text
+        self.assertEqual(step(self.work(3)), "Find a sub for Tile")
+        self.assertEqual(step(self.work(3, subcontractor_id=7)), "Confirm Tile for Apr 4")
+        self.assertEqual(step(self.work(-3, own_crew=True)), "Tile: was due Mar 29")
+        self.assertEqual(step(self.work(3, own_crew=True)), "Set a finish date")
+
+
+class PhotosTest(unittest.TestCase):
+    def test_reads_exif_and_turns_the_picture_upright(self):
+        photo = photos.process_photo(make_picture(
+            size=(3000, 2000), taken_at="2026:03:02 08:15:00", rotated=True, location=(30.25, -97.75)))
+        self.assertEqual((photo.width, photo.height), (2000, 3000))
+        self.assertEqual(photo.taken_at, datetime(2026, 3, 2, 8, 15))
+        self.assertEqual((photo.latitude, photo.longitude), (30.25, -97.75))
+        self.assertEqual(photo.exif["Make"], "TestCam")
+
+        with photos.Image.open(photos.BytesIO(photo.display)) as display:
+            self.assertEqual(display.size, (1365, 2048))
+            self.assertEqual(len(display.getexif()), 0)  # the copies must not give away the location
+        with photos.Image.open(photos.BytesIO(photo.thumb)) as thumb:
+            self.assertEqual(thumb.size, (320, 480))
+
+    def test_accepts_phone_and_screenshot_formats(self):
+        for format_name, content_type in (("HEIF", "image/heic"), ("WEBP", "image/webp")):
+            with self.subTest(format_name):
+                photo = photos.process_photo(make_picture(format=format_name))
+                self.assertEqual(photo.content_type, content_type)
+                self.assertIsNone(photo.taken_at)
+        photos.process_photo(make_picture(format="PNG", mode="RGBA"))
+
+    def test_rejects_files_that_are_not_photos(self):
+        whole = make_picture()
+        for data in (b"", b"<script>alert(1)</script>", whole[: len(whole) // 2], make_picture(format="GIF")):
+            with self.assertRaises(UnreadableImage):
+                photos.process_photo(data)
+
+
+class LocalStorageTest(unittest.TestCase):
+    def test_saves_reads_deletes_and_stays_in_its_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            storage = LocalStorage(folder)
+            storage.save("jobs/1/a.jpg", b"bytes")
+            self.assertEqual(storage.read("jobs/1/a.jpg"), b"bytes")
+            storage.delete("jobs/1/a.jpg")
+            storage.delete("jobs/1/a.jpg")  # twice is fine
+            with self.assertRaises(FileNotFoundError):
+                storage.read("jobs/1/a.jpg")
+            for key in ("../outside", "/etc/hosts"):
+                with self.assertRaises(ValueError):
+                    storage.read(key)
+
+
+class AccountsTest(unittest.TestCase):
+    def test_passwords(self):
+        user = accounts.create_user(" Pat@Example.com ", "Pat", "long enough")
+        self.assertEqual(user.email, "pat@example.com")
+        self.assertNotIn("long enough", user.password_hash)
+        self.assertTrue(accounts.password_matches(user, "long enough"))
+        self.assertFalse(accounts.password_matches(user, "wrong"))
+        self.assertFalse(accounts.password_matches(None, "not a real password"))
+        with self.assertRaises(ValueError):
+            accounts.create_user("a@b.c", "A", "short")
 
 
 class CatalogPricesTest(unittest.TestCase):
@@ -63,13 +342,35 @@ class CatalogPricesTest(unittest.TestCase):
 
 class ReportsTest(unittest.TestCase):
     def test_year_end_summary(self):
-        estimate = Estimate(customer_id=1, created=date(2026, 3, 1), tax_rate_pct=D("8"),
-                            line_items=[billing.line_from_catalog(labor(), D("10"))])
-        invoice = billing.create_invoice_from_estimate(estimate, issued=date(2026, 3, 10))
+        invoice = billing.create_invoice_from_estimate(approved_estimate(), issued=date(2026, 3, 10))
+        billing.record_payment(invoice, payment(None))
         expense = Expense(spent_on=date(2026, 3, 2), description="Paint", amount=D("150"))
         summary = reports.year_end_summary(2026, [invoice], [expense])
         self.assertEqual((summary.revenue, summary.sales_tax_collected, summary.expenses, summary.net),
                          (D("600.00"), D("48.00"), D("150"), D("450.00")))
+
+    def test_each_payment_counts_in_the_year_it_arrived(self):
+        invoice = billing.create_invoice_from_estimate(approved_estimate(), issued=date(2025, 12, 1))
+        billing.record_payment(invoice, payment("324", date(2025, 12, 20)))
+        billing.record_payment(invoice, payment("324", date(2026, 1, 5)))
+        for year in (2025, 2026):
+            summary = reports.year_end_summary(year, [invoice], [])
+            self.assertEqual((summary.revenue, summary.sales_tax_collected), (D("300.00"), D("24.00")))
+
+    def test_splitting_tax_over_uneven_payments_loses_no_cents(self):
+        invoice = billing.create_invoice_from_estimate(approved_estimate(), issued=date(2026, 3, 10))
+        for amount in ("100.01", "33.33", "0.02", None):
+            billing.record_payment(invoice, payment(amount))
+        shares = reports.split_payments(invoice)
+        self.assertEqual(sum(share.sales_tax for share in shares), D("48.00"))
+        self.assertEqual(sum(share.revenue for share in shares), D("600.00"))
+
+    def test_csv_cells_cannot_become_formulas(self):
+        expense = Expense(job_id=1, spent_on=date(2026, 3, 2), description="=HYPERLINK(1)", amount=D("-5"),
+                          category="materials")
+        text = reports.expenses_csv([expense], [Job(id=1, name="Kitchen")])
+        self.assertIn("'=HYPERLINK(1)", text)
+        self.assertIn(",-5", text)  # a real negative number stays a number
 
 
 if __name__ == "__main__":

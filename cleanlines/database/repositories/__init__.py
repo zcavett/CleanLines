@@ -17,5 +17,10 @@ from .customer import CustomerRepository
 from .estimate import EstimateRepository
 from .invoice import InvoiceRepository
 from .job import JobRepository
+from .subcontractor import SubcontractorRepository
+from .user import UserRepository
 
-__all__ = ["CatalogRepository", "CustomerRepository", "EstimateRepository", "InvoiceRepository", "JobRepository"]
+__all__ = [
+    "CatalogRepository", "CustomerRepository", "EstimateRepository", "InvoiceRepository", "JobRepository",
+    "SubcontractorRepository", "UserRepository",
+]

@@ -3,14 +3,14 @@ from marshmallow import Schema, fields, post_load
 from cleanlines.database.models import CatalogItem, ItemKind
 from cleanlines.services import pricing
 
-from .fields import Money, Percent
+from .fields import Money, Percent, RequiredText
 
 
 class CatalogItemSchema(Schema):
-    id = fields.Integer(dump_only=True)
-    name = fields.String(required=True, metadata={"example": "Labor"})
+    id = fields.UUID(dump_only=True)
+    name = RequiredText(metadata={"example": "Labor"})
     kind = fields.Enum(ItemKind, by_value=True, required=True)
-    unit = fields.String(required=True, metadata={"example": "hour"})
+    unit = RequiredText(metadata={"example": "hour"})
     cost = Money(required=True, metadata={"description": "Your cost per unit", "example": "40.00"})
     markup_pct = Percent(metadata={"example": "50"})
 

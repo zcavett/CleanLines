@@ -10,13 +10,13 @@ How a module here becomes reachable routes (follow it in this order):
      gets a 405 Method Not Allowed automatically.
 
   3. At the bottom of the module, each class is attached to a URL on the blueprint:
-         blueprint.add_url_rule("/<int:customer_id>", view_func=CustomerAPI.as_view("customer"))
+         blueprint.add_url_rule("/<uuid:customer_id>", view_func=CustomerAPI.as_view("customer"))
      as_view("customer") turns the class into a view function named "customer".
-     <int:customer_id> captures that part of the URL, converts it to int and passes it in.
+     <uuid:customer_id> captures that part of the URL, converts it to a UUID and passes it in.
 
   4. cleanlines/app.py registers each blueprint with a URL prefix:
          app.register_blueprint(customers.blueprint, url_prefix="/api/customers")
-     Only then do the routes exist. "/<int:customer_id>" becomes "/api/customers/<customer_id>",
+     Only then do the routes exist. "/<uuid:customer_id>" becomes "/api/customers/<customer_id>",
      and the endpoint name becomes "customers.customer" (blueprint name + view name).
 
 Inside a view, the work always follows the same steps:

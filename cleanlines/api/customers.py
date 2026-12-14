@@ -1,9 +1,11 @@
 """Customer endpoints, mounted at /api/customers (see app.py)."""
+from uuid import UUID
+
 from flask import Blueprint, request
 from flask.views import MethodView
 
 from cleanlines.database.repositories import CustomerRepository
-from cleanlines.schemas import CustomerSchema
+from cleanlines.schemas import CustomerFilterSchema, CustomerSchema
 
 from .dependencies import get_database
 
@@ -13,6 +15,7 @@ blueprint = Blueprint("customers", __name__)
 # many=True makes the schema load and dump lists.
 customer_schema = CustomerSchema()
 customer_list_schema = CustomerSchema(many=True)
+customer_filter_schema = CustomerFilterSchema()
 
 
 class CustomerListAPI(MethodView):
@@ -22,6 +25,9 @@ class CustomerListAPI(MethodView):
         """
         ---
         summary: List customers
+        parameters:
+          - in: query
+            schema: CustomerFilterSchema
         responses:
           200:
             content:
@@ -30,8 +36,9 @@ class CustomerListAPI(MethodView):
                   type: array
                   items: CustomerSchema
         """
+        filters = customer_filter_schema.load(request.args)
         with get_database().session() as session:
-            customers = CustomerRepository(session).list()
+            customers = CustomerRepository(session).list(search=filters.search)
             return customer_list_schema.dump(customers)
 
     def post(self):
@@ -63,7 +70,7 @@ class CustomerListAPI(MethodView):
 class CustomerAPI(MethodView):
     """One customer: /api/customers/<customer_id>"""
 
-    def get(self, customer_id: int):
+    def get(self, customer_id: UUID):
         """
         ---
         summary: Get a customer
@@ -77,7 +84,7 @@ class CustomerAPI(MethodView):
             customer = CustomerRepository(session).get(customer_id)  # NotFound -> 404
             return customer_schema.dump(customer)
 
-    def put(self, customer_id: int):
+    def put(self, customer_id: UUID):
         """
         ---
         summary: Replace a customer
@@ -97,10 +104,11 @@ class CustomerAPI(MethodView):
             customer = CustomerRepository(session).replace(customer_id, new_customer)
             return customer_schema.dump(customer)
 
-    def delete(self, customer_id: int):
+    def delete(self, customer_id: UUID):
         """
         ---
         summary: Delete a customer
+        description: Only possible while they have no jobs, estimates or invoices.
         responses:
           204:
             description: Deleted
@@ -114,4 +122,4 @@ class CustomerAPI(MethodView):
 # Attach each view class to a URL on this blueprint. The paths are relative to the
 # url_prefix given in app.py, so "" is /api/customers itself.
 blueprint.add_url_rule("", view_func=CustomerListAPI.as_view("customer_list"))
-blueprint.add_url_rule("/<int:customer_id>", view_func=CustomerAPI.as_view("customer"))
+blueprint.add_url_rule("/<uuid:customer_id>", view_func=CustomerAPI.as_view("customer"))

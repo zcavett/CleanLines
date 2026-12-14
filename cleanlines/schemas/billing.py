@@ -1,12 +1,18 @@
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
+from uuid import UUID
 
 from marshmallow import Schema, ValidationError, fields, post_load, validates_schema
+from marshmallow.validate import Length, Range
 
-from cleanlines.database.models import ChangeOrder, Estimate, InvoiceStatus, LineItem
-from cleanlines.services import pricing
+from cleanlines.database.models import ChangeOrder, Estimate, EstimateStatus, Invoice, LineItem, Payment, PaymentMethod
+from cleanlines.services import billing, pricing
+from cleanlines.services.billing import InvoiceState
 
-from .fields import Money, Percent
+from .fields import Money, Percent, RequiredText
+
+TAX_RATE = Range(min=0, max=100)
 
 # ---------------------------------------------------------------------------
 # Line items, estimates and change orders: loaded into models
@@ -20,11 +26,13 @@ class LineItemSchema(Schema):
     prices are copied from the catalog by services.billing.apply_catalog_prices(), because
     looking up the catalog needs the database and schemas never touch it.
     """
-    id = fields.Integer(dump_only=True)
-    catalog_item_id = fields.Integer(allow_none=True, load_default=None)
+    id = fields.UUID(dump_only=True)
+    catalog_item_id = fields.UUID(allow_none=True, load_default=None)
     description = fields.String(load_default=None)
-    quantity = fields.Decimal(places=2, as_string=True, required=True, metadata={"example": "10"})
-    unit_cost = Money(load_default=None)
+    quantity = fields.Decimal(
+        places=2, as_string=True, required=True, validate=Range(min=0, min_inclusive=False), metadata={"example": "10"}
+    )
+    unit_cost = Money(load_default=None, metadata={"description": "Negative for a credit or discount"})
     markup_pct = Percent()
     taxable = fields.Boolean(load_default=True)
     price = fields.Method("get_price", dump_only=True)
@@ -52,11 +60,18 @@ class TotalsMixin:
 
 
 class EstimateSchema(TotalsMixin, Schema):
-    id = fields.Integer(dump_only=True)
-    customer_id = fields.Integer(required=True, metadata={"example": 1})
-    job_id = fields.Integer(allow_none=True, load_default=None)
+    id = fields.UUID(dump_only=True)
+    number = fields.Integer(dump_only=True, metadata={"description": "The number people use", "example": 1001})
+    customer_id = fields.UUID(required=True)
+    job_id = fields.UUID(allow_none=True, load_default=None)
     created = fields.Date(load_default=date.today)  # a callable default is run at load time
-    tax_rate_pct = Percent(metadata={"example": "8"})
+    valid_until = fields.Date(allow_none=True, load_default=None)
+    tax_rate_pct = Percent(validate=TAX_RATE, metadata={"example": "8"})
+    notes = fields.String(load_default="", metadata={"description": "Scope and terms, printed for the customer"})
+    # Changed by its own endpoints (/send, /approve, /decline), each of which checks the rules.
+    status = fields.Enum(EstimateStatus, by_value=True, dump_only=True)
+    approved_on = fields.Date(dump_only=True)
+    approved_by = fields.String(dump_only=True)
     # Nested runs LineItemSchema on each item, so this loads as a list of LineItem models.
     line_items = fields.List(fields.Nested(LineItemSchema), load_default=list)
 
@@ -66,30 +81,63 @@ class EstimateSchema(TotalsMixin, Schema):
 
 
 class ChangeOrderSchema(Schema):
-    id = fields.Integer(dump_only=True)
-    description = fields.String(required=True, metadata={"example": "Extra trim"})
+    id = fields.UUID(dump_only=True)
+    job_id = fields.UUID(dump_only=True)
+    invoice_id = fields.UUID(dump_only=True, metadata={"description": "The invoice that billed it, if any"})
+    description = RequiredText(metadata={"example": "Extra trim"})
     created = fields.Date(load_default=date.today)
-    approved = fields.Boolean(load_default=False)
+    approved = fields.Boolean(dump_only=True)
+    approved_on = fields.Date(dump_only=True)
     line_items = fields.List(fields.Nested(LineItemSchema), load_default=list)
+    subtotal = fields.Method("get_subtotal", dump_only=True, metadata={"description": "Before sales tax"})
+
+    def get_subtotal(self, change_order: ChangeOrder) -> str:
+        return str(pricing.to_money(pricing.subtotal(change_order)))
 
     @post_load
     def make_change_order(self, data: dict, **kwargs) -> ChangeOrder:
         return ChangeOrder(**data)
 
 
+class PaymentSchema(Schema):
+    id = fields.UUID(dump_only=True)
+    paid_on = fields.Date(load_default=date.today)
+    # Left out means "the whole balance". services.billing.record_payment() works it out.
+    amount = Money(load_default=None, validate=Range(min=0, min_inclusive=False))
+    method = fields.Enum(PaymentMethod, by_value=True, load_default=PaymentMethod.OTHER)
+    reference = fields.String(load_default="", metadata={"example": "Check 1042"})
+
+    @post_load
+    def make_payment(self, data: dict, **kwargs) -> Payment:
+        return Payment(**data)
+
+
 class InvoiceSchema(TotalsMixin, Schema):
-    """Response only: invoices are created from an estimate (see InvoiceRequestSchema)."""
-    id = fields.Integer(dump_only=True)
-    customer_id = fields.Integer(dump_only=True)
-    job_id = fields.Integer(dump_only=True)
-    estimate_id = fields.Integer(dump_only=True)
+    """Response only: invoices are created from an estimate or change orders (see InvoiceRequestSchema)."""
+    id = fields.UUID(dump_only=True)
+    number = fields.Integer(dump_only=True, metadata={"description": "The number people use", "example": 1001})
+    customer_id = fields.UUID(dump_only=True)
+    job_id = fields.UUID(dump_only=True)
+    estimate_id = fields.UUID(dump_only=True)
+    billed_pct = Percent(dump_only=True, metadata={"description": "How much of line_items this invoice bills"})
     issued = fields.Date(dump_only=True)
     due = fields.Date(dump_only=True)
     tax_rate_pct = Percent(dump_only=True)
-    status = fields.Enum(InvoiceStatus, by_value=True, dump_only=True)
-    paid_on = fields.Date(dump_only=True)
+    status = fields.Method("get_status", dump_only=True)
+    amount_paid = fields.Method("get_amount_paid", dump_only=True)
+    balance = fields.Method("get_balance", dump_only=True)
     line_items = fields.List(fields.Nested(LineItemSchema), dump_only=True)
     change_orders = fields.List(fields.Nested(ChangeOrderSchema), dump_only=True)
+    payments = fields.List(fields.Nested(PaymentSchema), dump_only=True)
+
+    def get_status(self, invoice: Invoice) -> str:
+        return billing.invoice_state(invoice, date.today()).value
+
+    def get_amount_paid(self, invoice: Invoice) -> str:
+        return str(pricing.to_money(billing.amount_paid(invoice)))
+
+    def get_balance(self, invoice: Invoice) -> str:
+        return str(pricing.to_money(billing.balance(invoice)))
 
 
 # ---------------------------------------------------------------------------
@@ -105,12 +153,23 @@ class InvoiceSchema(TotalsMixin, Schema):
 class InvoiceRequest:
     issued: date
     net_days: int
+    percent: Decimal | None
+    change_order_ids: list[UUID]
 
 
 class InvoiceRequestSchema(Schema):
     """Body for POST /estimates/<id>/invoice. Every field is optional."""
     issued = fields.Date(load_default=date.today)
-    net_days = fields.Integer(load_default=30, metadata={"description": "Days until payment is due"})
+    net_days = fields.Integer(
+        load_default=30, validate=Range(min=0, max=365), metadata={"description": "Days until payment is due"}
+    )
+    percent = fields.Decimal(
+        places=2, as_string=True, load_default=None, validate=Range(min=0, max=100, min_inclusive=False),
+        metadata={"description": "How much of the estimate to bill. Default: whatever is left", "example": "30"},
+    )
+    change_order_ids = fields.List(
+        fields.UUID(), load_default=list, metadata={"description": "Approved change orders to bill as well"}
+    )
 
     @post_load
     def make_request(self, data: dict, **kwargs) -> InvoiceRequest:
@@ -118,26 +177,52 @@ class InvoiceRequestSchema(Schema):
 
 
 @dataclass
-class Payment:
-    paid_on: date
+class ChangeOrderInvoiceRequest:
+    change_order_ids: list[UUID]
+    tax_rate_pct: Decimal
+    issued: date
+    net_days: int
 
 
-class PaymentSchema(Schema):
-    paid_on = fields.Date(load_default=date.today)
+class ChangeOrderInvoiceRequestSchema(Schema):
+    """Body for POST /jobs/<id>/invoice: bill change orders without an estimate."""
+    change_order_ids = fields.List(fields.UUID(), required=True, validate=Length(min=1))
+    # Required: there is no estimate to copy it from, and quietly using 0% would cost real money.
+    tax_rate_pct = fields.Decimal(places=2, as_string=True, required=True, validate=TAX_RATE)
+    issued = fields.Date(load_default=date.today)
+    net_days = fields.Integer(load_default=30, validate=Range(min=0, max=365))
 
     @post_load
-    def make_payment(self, data: dict, **kwargs) -> Payment:
-        return Payment(**data)
+    def make_request(self, data: dict, **kwargs) -> ChangeOrderInvoiceRequest:
+        return ChangeOrderInvoiceRequest(**data)
+
+
+@dataclass
+class Approval:
+    approved_by: str
+    approved_on: date
+
+
+class ApprovalSchema(Schema):
+    """Body for POST /estimates/<id>/approve."""
+    approved_by = RequiredText(metadata={"example": "Pat Smith, by text"})
+    approved_on = fields.Date(load_default=date.today)
+
+    @post_load
+    def make_approval(self, data: dict, **kwargs) -> Approval:
+        return Approval(**data)
 
 
 @dataclass
 class EstimateFilter:
-    customer_id: int | None
+    customer_id: UUID | None
+    job_id: UUID | None
 
 
 class EstimateFilterSchema(Schema):
     """Query string for GET /estimates, e.g. ?customer_id=3"""
-    customer_id = fields.Integer(load_default=None, metadata={"description": "Only this customer's estimates"})
+    customer_id = fields.UUID(load_default=None, metadata={"description": "Only this customer's estimates"})
+    job_id = fields.UUID(load_default=None, metadata={"description": "Only this job's estimates"})
 
     @post_load
     def make_filter(self, data: dict, **kwargs) -> EstimateFilter:
@@ -146,12 +231,16 @@ class EstimateFilterSchema(Schema):
 
 @dataclass
 class InvoiceFilter:
-    status: InvoiceStatus | None
+    status: InvoiceState | None
+    customer_id: UUID | None
+    job_id: UUID | None
 
 
 class InvoiceFilterSchema(Schema):
-    """Query string for GET /invoices, e.g. ?status=paid"""
-    status = fields.Enum(InvoiceStatus, by_value=True, load_default=None)
+    """Query string for GET /invoices, e.g. ?status=overdue"""
+    status = fields.Enum(InvoiceState, by_value=True, load_default=None)
+    customer_id = fields.UUID(load_default=None, metadata={"description": "Only this customer's invoices"})
+    job_id = fields.UUID(load_default=None, metadata={"description": "Only this job's invoices"})
 
     @post_load
     def make_filter(self, data: dict, **kwargs) -> InvoiceFilter:

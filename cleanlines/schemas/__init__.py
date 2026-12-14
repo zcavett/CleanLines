@@ -1,7 +1,7 @@
 """The schema layer: marshalling between HTTP data and Python objects, using marshmallow.
 
 Everything that comes in with a request goes through a schema before a view uses it:
-JSON bodies and query strings (?customer_id=3) alike. Path parts such as /customers/<int:id>
+JSON bodies and query strings (?status=lead) alike. Path parts such as /customers/<uuid:id>
 are already converted by Flask's URL converters.
 
 A schema lists the fields of one kind of object and does two jobs:
@@ -27,17 +27,33 @@ instead of being silently dropped.
 Schemas never touch the database. A loaded model is unsaved until a repository adds it.
 """
 from .billing import (
-    ChangeOrderSchema, EstimateFilter, EstimateFilterSchema, EstimateSchema, InvoiceFilter, InvoiceFilterSchema,
-    InvoiceRequest, InvoiceRequestSchema, InvoiceSchema, LineItemSchema, Payment, PaymentSchema,
+    Approval, ApprovalSchema, ChangeOrderInvoiceRequest, ChangeOrderInvoiceRequestSchema, ChangeOrderSchema,
+    EstimateFilter, EstimateFilterSchema, EstimateSchema, InvoiceFilter, InvoiceFilterSchema, InvoiceRequest,
+    InvoiceRequestSchema, InvoiceSchema, LineItemSchema, PaymentSchema,
 )
 from .catalog import CatalogItemSchema
-from .customer import CustomerSchema
-from .job import ExpenseSchema, JobFilter, JobFilterSchema, JobSchema, TaskSchema, TaskUpdateSchema
-from .report import YearEndSummarySchema
+from .customer import CustomerFilter, CustomerFilterSchema, CustomerSchema
+from .job import (
+    ActivitySchema, ExpenseSchema, JobFilter, JobCardSchema, JobFilterSchema, JobSchema, JobSummarySchema, JobUpdateSchema,
+    NextStepSchema, Note, TaskSchema, TaskUpdateSchema,
+)
+from .photo import PhotoFilter, PhotoFilterSchema, PhotoSchema, PhotoUpdateSchema, PhotoUpload, PhotoUploadSchema
+from .report import DashboardSchema, YearEndSummarySchema
+from .session import Credentials, CredentialsSchema, UserSchema
+from .work import (
+    ScheduledWorkSchema, ScheduleFilter, ScheduleFilterSchema, SubcontractorFilter, SubcontractorFilterSchema,
+    SubcontractorPaymentSchema, SubcontractorSchema, WorkPackageSchema, WorkPackageUpdateSchema,
+)
 
 __all__ = [
-    "CatalogItemSchema", "ChangeOrderSchema", "CustomerSchema", "EstimateFilter", "EstimateFilterSchema",
+    "ActivitySchema", "Approval", "ApprovalSchema", "CatalogItemSchema", "ChangeOrderInvoiceRequest",
+    "ChangeOrderInvoiceRequestSchema", "ChangeOrderSchema", "Credentials", "CredentialsSchema", "CustomerFilter",
+    "CustomerFilterSchema", "CustomerSchema", "DashboardSchema", "EstimateFilter", "EstimateFilterSchema",
     "EstimateSchema", "ExpenseSchema", "InvoiceFilter", "InvoiceFilterSchema", "InvoiceRequest",
-    "InvoiceRequestSchema", "InvoiceSchema", "JobFilter", "JobFilterSchema", "JobSchema", "LineItemSchema",
-    "Payment", "PaymentSchema", "TaskSchema", "TaskUpdateSchema", "YearEndSummarySchema",
+    "InvoiceRequestSchema", "InvoiceSchema", "JobCardSchema", "JobFilter", "JobFilterSchema", "JobSchema", "JobSummarySchema",
+    "JobUpdateSchema", "LineItemSchema", "NextStepSchema", "Note", "PaymentSchema", "PhotoFilter", "PhotoFilterSchema", "PhotoSchema",
+    "PhotoUpdateSchema", "PhotoUpload", "PhotoUploadSchema", "ScheduledWorkSchema", "ScheduleFilter",
+    "ScheduleFilterSchema", "SubcontractorFilter", "SubcontractorFilterSchema", "SubcontractorPaymentSchema",
+    "SubcontractorSchema", "TaskSchema", "TaskUpdateSchema", "UserSchema", "WorkPackageSchema",
+    "WorkPackageUpdateSchema", "YearEndSummarySchema",
 ]

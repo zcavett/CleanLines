@@ -1,6 +1,7 @@
 """The catalog: work (services) and materials you sell, with your cost and markup."""
 from decimal import Decimal
 from enum import Enum
+from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -15,7 +16,7 @@ class ItemKind(Enum):
 class CatalogItem(Base):
     __tablename__ = "catalog_items"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     name: Mapped[str]
     kind: Mapped[ItemKind]
     unit: Mapped[str]  # e.g. "hour", "each", "sq ft"

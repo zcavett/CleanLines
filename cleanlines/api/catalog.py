@@ -1,4 +1,6 @@
 """Catalog endpoints (work and materials you sell), mounted at /api/catalog."""
+from uuid import UUID
+
 from flask import Blueprint, request
 from flask.views import MethodView
 
@@ -55,7 +57,7 @@ class CatalogItemListAPI(MethodView):
 class CatalogItemAPI(MethodView):
     """One catalog item: /api/catalog/<item_id>"""
 
-    def get(self, item_id: int):
+    def get(self, item_id: UUID):
         """
         ---
         summary: Get a catalog item
@@ -69,7 +71,7 @@ class CatalogItemAPI(MethodView):
             item = CatalogRepository(session).get(item_id)
             return catalog_item_schema.dump(item)
 
-    def put(self, item_id: int):
+    def put(self, item_id: UUID):
         """
         ---
         summary: Replace a catalog item
@@ -89,7 +91,7 @@ class CatalogItemAPI(MethodView):
             item = CatalogRepository(session).replace(item_id, new_item)
             return catalog_item_schema.dump(item)
 
-    def delete(self, item_id: int):
+    def delete(self, item_id: UUID):
         """
         ---
         summary: Delete a catalog item
@@ -104,4 +106,4 @@ class CatalogItemAPI(MethodView):
 
 
 blueprint.add_url_rule("", view_func=CatalogItemListAPI.as_view("catalog_item_list"))
-blueprint.add_url_rule("/<int:item_id>", view_func=CatalogItemAPI.as_view("catalog_item"))
+blueprint.add_url_rule("/<uuid:item_id>", view_func=CatalogItemAPI.as_view("catalog_item"))

@@ -12,7 +12,6 @@ Three SQLAlchemy ideas to know:
 Typical use:
 
     database = Database("sqlite:///cleanlines.db")
-    database.create_tables()
 
     with database.session() as session:
         session.add(Customer(name="Pat"))
@@ -21,11 +20,20 @@ Typical use:
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from .models import Base
+
+
+def _enforce_foreign_keys(connection, _record) -> None:
+    """SQLite ignores foreign keys unless each new connection asks for them.
+
+    With them on, deleting a customer who still has jobs is an error instead of leaving jobs
+    that point at nobody. PostgreSQL always enforces them.
+    """
+    connection.execute("PRAGMA foreign_keys=ON")
 
 
 class Database:
@@ -42,16 +50,20 @@ class Database:
         if url in ("sqlite://", "sqlite:///:memory:"):
             # An in-memory SQLite database lives inside a single connection. StaticPool makes
             # every session reuse that one connection, so they all see the same data.
-            return create_engine(
+            engine = create_engine(
                 url, echo=echo, poolclass=StaticPool, connect_args={"check_same_thread": False}
             )
-        return create_engine(url, echo=echo)
+        else:
+            engine = create_engine(url, echo=echo)
+        if engine.dialect.name == "sqlite":
+            event.listen(engine, "connect", _enforce_foreign_keys)
+        return engine
 
     def create_tables(self) -> None:
-        """Create any missing tables from the models. Does not change tables that already exist.
+        """Create every table straight from the models. For tests, which start from nothing.
 
-        Fine for a POC. A production app would use migrations (Alembic) so column changes
-        can be applied to an existing database without losing data.
+        Real databases are built and changed with Alembic ("alembic upgrade head"), because
+        create_all() never changes a table that already exists.
         """
         Base.metadata.create_all(self.engine)
 
