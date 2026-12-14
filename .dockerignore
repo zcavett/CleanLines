@@ -1,0 +1,14 @@
+# Never copied into the image. An image gets shared, so no data, secrets or local settings.
+instance/
+.git/
+.venv/
+venv/
+.idea/
+.claude/
+.mcp.json
+.env
+**/__pycache__/
+**/.DS_Store
+
+# Not needed to run the app.
+tests/

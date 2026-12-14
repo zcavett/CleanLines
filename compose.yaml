@@ -1,0 +1,26 @@
+# How to run the image. Start or update:  docker compose up -d --build
+# Stop:  docker compose down        (the data stays; "down -v" would delete it for good)
+# Logs:  docker compose logs -f
+
+services:
+  app:
+    build: .
+    # Start again after a crash or a reboot, unless it was stopped on purpose.
+    restart: unless-stopped
+    ports:
+      # outside:inside. 127.0.0.1 means only this computer can connect.
+      - "127.0.0.1:8000:8000"
+    environment:
+      # Containers run on UTC. Without this, "today" would change in the early evening, and
+      # invoices and tasks would be overdue a few hours too soon.
+      TZ: ${TZ:-America/Chicago}
+      COMPANY_NAME: ${COMPANY_NAME:-Your company name}
+      COMPANY_DETAILS: ${COMPANY_DETAILS:-Set COMPANY_NAME and COMPANY_DETAILS to change this}
+      # Set to true once the app is behind https. Logging in over plain http stops working then.
+      HTTPS_ONLY: ${HTTPS_ONLY:-false}
+    volumes:
+      # The database, photos and secret key live in this volume, outside the container.
+      - data:/app/instance
+
+volumes:
+  data:
