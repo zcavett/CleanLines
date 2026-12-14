@@ -447,6 +447,32 @@ class ApiTest(unittest.TestCase):
         history = " ".join(entry["text"] for entry in self.request("GET", f"/jobs/{job['id']}/activities"))
         self.assertIn("Change order #1 signed by Pat: Extra trim ($100.00)", history)
 
+    def test_choosing_the_job_picture(self):
+        job, other = self.make_job(), self.make_job()
+        url = f"/jobs/{job['id']}/cover"
+        self.assertEqual(self.request("GET", url), {"choice": "latest", "photo_id": None, "url": None})
+        old = self.upload(job, make_picture(taken_at="2026:03:01 10:00:00"))
+        new = self.upload(job, make_picture(color="red", taken_at="2026:03:05 10:00:00"))
+        elsewhere = self.upload(other, make_picture(color="green"))
+        on_board = lambda: self.request("GET", "/jobs/board")[0]["cover_url"]
+        self.assertEqual(on_board(), new["urls"]["thumb"])
+
+        chosen = self.request("PUT", url, {"choice": "photo", "photo_id": old["id"]})
+        self.assertEqual(chosen, {"choice": "photo", "photo_id": old["id"], "url": old["urls"]["thumb"]})
+        self.assertEqual(on_board(), old["urls"]["thumb"])
+        self.request("PUT", url, {"choice": "photo", "photo_id": elsewhere["id"]}, status=404)
+        self.request("PUT", url, {"choice": "photo"}, status=400)
+        self.request("PUT", url, {"choice": "none", "photo_id": old["id"]}, status=400)
+
+        self.assertIsNone(self.request("PUT", url, {"choice": "none"})["url"])
+        card = self.request("GET", "/jobs/board")[0]
+        self.assertEqual((card["cover_url"], card["photo_count"]), (None, 2))  # the photos are still there
+        # Choosing again after "none", then deleting that photo, goes back to the latest.
+        self.request("PUT", url, {"choice": "photo", "photo_id": old["id"]})
+        self.client.delete(f"/api/jobs/{job['id']}/photos/{old['id']}")
+        self.assertEqual(self.request("GET", url)["choice"], "latest")
+        self.assertEqual(on_board(), new["urls"]["thumb"])
+
     def test_bad_uploads_store_nothing(self):
         job = self.make_job()
         self.upload(job, b"not a picture", status=400)

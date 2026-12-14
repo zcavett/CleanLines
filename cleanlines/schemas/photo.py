@@ -1,10 +1,12 @@
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import UUID
 
-from marshmallow import Schema, ValidationError, fields, post_load
+from marshmallow import Schema, ValidationError, fields, post_load, validates_schema
 from werkzeug.datastructures import FileStorage
 
 from cleanlines.database.models import Photo, PhotoPhase
+from cleanlines.services.photos import Cover, CoverChoice
 
 from .fields import UtcDateTime
 
@@ -88,3 +90,29 @@ class PhotoFilterSchema(Schema):
     @post_load
     def make_filter(self, data: dict, **kwargs) -> PhotoFilter:
         return PhotoFilter(**data)
+
+
+@dataclass
+class CoverRequest:
+    choice: CoverChoice
+    photo_id: UUID | None
+
+
+class CoverSchema(Schema):
+    """A job's picture: GET and PUT /jobs/<id>/cover"""
+    choice = fields.Enum(CoverChoice, by_value=True, required=True)
+    photo_id = fields.UUID(load_default=None, allow_none=True, metadata={
+        "description": 'Needed with the choice "photo"'})
+    url = fields.Method("get_url", dump_only=True, metadata={"description": "The small picture, or null for none"})
+
+    def get_url(self, cover: Cover) -> str | None:
+        return photo_url(cover.photo, "thumb") if cover.photo else None
+
+    @validates_schema
+    def check_photo_is_given(self, data: dict, **kwargs):
+        if (data["choice"] == CoverChoice.PHOTO) != (data.get("photo_id") is not None):
+            raise ValidationError('Give photo_id with the choice "photo", and only then.')
+
+    @post_load
+    def make_request(self, data: dict, **kwargs) -> CoverRequest:
+        return CoverRequest(**data)

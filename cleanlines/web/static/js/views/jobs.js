@@ -81,7 +81,7 @@ export function nextStep(step) {
   return step ? el("span", { className: `next ${step.urgency}` }, step.text) : null;
 }
 
-// The job's latest photo, or its initials until there is one.
+// The job's picture, or its initials if it has none.
 export function cover(url, name) {
   if (url) return el("img", { className: "cover", src: url, alt: "", loading: "lazy" });
   return el("span", { className: "cover none", ariaHidden: "true" }, name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase());

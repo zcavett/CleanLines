@@ -9,23 +9,24 @@ import { refresh } from "../main.js";
 import { changeOrdersCard } from "./change_orders.js";
 import { estimatesCard, invoicesCard } from "./documents.js";
 import { expensesCard } from "./expenses.js";
-import { STAGES, cover, jobFields, moveJob } from "./jobs.js";
-import { photosTab } from "./photos.js";
+import { STAGES, jobFields, moveJob } from "./jobs.js";
+import { coverButton, photosTab } from "./photos.js";
 import { scheduleTab } from "./schedule.js";
 
 const TABS = { overview: overviewTab, photos: photosTab, schedule: scheduleTab, money: moneyTab, tasks: tasksTab, history: historyTab };
 
 export async function jobPage(view, id, tabName = "overview") {
   const job = await api.get(`/jobs/${id}`);
-  const [customer, step, photos] = await Promise.all([
-    api.get(`/customers/${job.customer_id}`), api.get(`/jobs/${id}/next-step`), api.get(`/jobs/${id}/photos`)]);
+  const [customer, step, photos, picture] = await Promise.all([
+    api.get(`/customers/${job.customer_id}`), api.get(`/jobs/${id}/next-step`), api.get(`/jobs/${id}/photos`),
+    api.get(`/jobs/${id}/cover`)]);
   const place = address(job) || address(customer);
 
   const body = el("div", {});
   view.append(
     link("Jobs", "#/jobs", "back"),
     el("div", { className: "job-head" },
-      cover(photos[0]?.urls.thumb, job.name),
+      coverButton(job, photos, picture),
       el("div", { className: "job-title" },
         el("h1", {}, job.name),
         el("p", {}, link(customer.name, `#/customers/${customer.id}`), place ? el("span", { className: "hint" }, ` · ${place}`) : null)),

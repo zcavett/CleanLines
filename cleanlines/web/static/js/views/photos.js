@@ -3,8 +3,9 @@
 import { act } from "../actions.js";
 import { api } from "../api.js";
 import { button, card, el, empty, errorText, link, localIso, mapLink, moment, showError, showMessage, words } from "../dom.js";
-import { confirmAction } from "../forms.js";
+import { confirmAction, openDialog } from "../forms.js";
 import { refresh } from "../main.js";
+import { cover } from "./jobs.js";
 
 const PHASES = ["before", "during", "after", "issue"];
 
@@ -67,6 +68,46 @@ function photosCard(job, photos) {
     photos.length ? link("Print report", `/print/photos/${job.id}`) : null,
     photos.length ? phasePicker(shownPhase, "All", (phase) => { shownPhase = phase; refresh(); }) : null,
     grid);
+}
+
+// ---------------------------------------------------------------------------
+// The job's picture, shown on the board and at the top of the job page
+// ---------------------------------------------------------------------------
+
+async function setCover(job, choice, photoId = null) {
+  const done = { latest: "Showing the latest photo", photo: "Job picture changed", none: "Job picture removed" }[choice];
+  await act(() => api.put(`/jobs/${job.id}/cover`, { choice, photo_id: photoId }), done);
+}
+
+// The picture at the top of the job page. Tapping it lets you change it.
+export function coverButton(job, photos, current) {
+  const node = el("button", { type: "button", className: "cover-button", title: "Change the job's picture",
+    onclick: () => (photos.length ? openCoverPicker(job, photos, current) : (location.hash = `#/jobs/${job.id}/photos`)) },
+    cover(current.url, job.name), el("span", { className: "change" }, photos.length ? "Change" : "Add"));
+  node.ariaLabel = photos.length ? "Change the job's picture" : "Add photos";
+  return node;
+}
+
+function openCoverPicker(job, photos, current) {
+  const choose = (...choice) => { dialog.close(); setCover(job, ...choice); };
+  const option = (value, label) => {
+    const node = button(label, () => choose(value), "chip");
+    node.setAttribute("aria-pressed", current.choice === value);
+    return node;
+  };
+  const dialog = openDialog([
+    el("h2", {}, "Job picture"),
+    el("p", { className: "hint" }, "Shown on the job board and at the top of this page. Pick a photo, or:"),
+    el("div", { className: "chips" }, option("latest", "Always the latest photo"), option("none", "No picture")),
+    el("div", { className: "photo-grid" }, photos.map((photo) => {
+      const node = el("button", { type: "button", className: "photo", onclick: () => choose("photo", photo.id) },
+        el("img", { src: photo.urls.thumb, alt: photo.caption || "Jobsite photo", loading: "lazy" }),
+        el("span", {}, photo.caption || moment(photo.taken_at)));
+      node.setAttribute("aria-pressed", current.choice === "photo" && current.photo_id === photo.id);
+      return node;
+    })),
+    el("div", { className: "form-buttons" }, button("Cancel", () => dialog.close())),
+  ], "wide");
 }
 
 // One request per photo, one at a time: on bad signal a failure then costs one photo, not all of
@@ -139,6 +180,7 @@ function openViewer(job, photos, index) {
         el("p", { className: "hint" }, `Taken ${moment(photo.taken_at)}. Uploaded by ${photo.uploaded_by}.`),
         photo.latitude !== null ? el("p", { className: "hint" }, "Location: ", mapLink(`${photo.latitude},${photo.longitude}`)) : null,
         status,
+        button("Use as job picture", () => { changed = false; dialog.close(); setCover(job, "photo", photo.id); }),
         el("div", { className: "form-buttons" },
           button("Delete", async () => {
             if (!(await confirmAction("Delete this photo?"))) return;

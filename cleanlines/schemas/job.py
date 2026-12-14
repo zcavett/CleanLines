@@ -132,7 +132,7 @@ class JobCardSchema(Schema):
     balance_due = Money()
     days_in_status = fields.Integer()
     next_step = fields.Nested(NextStepSchema, allow_none=True)
-    cover_url = fields.Method("get_cover_url", metadata={"description": "The job's latest photo"})
+    cover_url = fields.Method("get_cover_url", metadata={"description": "The chosen photo, or else the latest. Null for none"})
     photo_count = fields.Integer()
     tasks_done = fields.Method("get_tasks_done")
     tasks_total = fields.Method("get_tasks_total")

@@ -11,7 +11,7 @@ from flask.views import MethodView
 from flask_login import current_user
 
 from cleanlines.database.repositories import JobRepository
-from cleanlines.schemas import PhotoFilterSchema, PhotoSchema, PhotoUpdateSchema, PhotoUploadSchema
+from cleanlines.schemas import CoverSchema, PhotoFilterSchema, PhotoSchema, PhotoUpdateSchema, PhotoUploadSchema
 from cleanlines.services import photos
 
 from .dependencies import get_database, get_storage
@@ -23,6 +23,7 @@ photo_list_schema = PhotoSchema(many=True)
 photo_filter_schema = PhotoFilterSchema()
 photo_upload_schema = PhotoUploadSchema()
 photo_update_schema = PhotoUpdateSchema()
+cover_schema = CoverSchema()
 
 
 class PhotoListAPI(MethodView):
@@ -185,6 +186,52 @@ class PhotoFileAPI(MethodView):
         return response
 
 
+class CoverAPI(MethodView):
+    """The picture that stands for a job: /api/jobs/<job_id>/cover"""
+
+    def get(self, job_id: UUID):
+        """
+        ---
+        summary: Get a job's picture
+        responses:
+          200:
+            content:
+              application/json:
+                schema: CoverSchema
+        """
+        with get_database().session() as session:
+            repository = JobRepository(session)
+            job = repository.get(job_id)
+            best_photo, _ = repository.list_covers(job_id).get(job_id, (None, 0))
+            return cover_schema.dump(photos.read_cover(job, best_photo))
+
+    def put(self, job_id: UUID):
+        """
+        ---
+        summary: Choose a job's picture
+        description: 'One of its photos, its latest photo ("latest", as it is at the start), or no picture ("none").'
+        requestBody:
+          content:
+            application/json:
+              schema: CoverSchema
+        responses:
+          200:
+            content:
+              application/json:
+                schema: CoverSchema
+        """
+        cover_request = cover_schema.load(request.get_json())
+        with get_database().session() as session:
+            repository = JobRepository(session)
+            job = repository.get(job_id)
+            chosen = repository.get_photo(job_id, cover_request.photo_id) if cover_request.photo_id else None
+            photos.choose_cover(job, cover_request.choice, chosen)
+            session.flush()  # list_covers below reads the database, so it must know the choice
+            best_photo, _ = repository.list_covers(job_id).get(job_id, (None, 0))
+            return cover_schema.dump(photos.read_cover(job, best_photo))
+
+
+blueprint.add_url_rule("/<uuid:job_id>/cover", view_func=CoverAPI.as_view("cover"))
 blueprint.add_url_rule("/<uuid:job_id>/photos", view_func=PhotoListAPI.as_view("photo_list"))
 blueprint.add_url_rule("/<uuid:job_id>/photos/<uuid:photo_id>", view_func=PhotoAPI.as_view("photo"))
 # any(...) accepts only these three words; anything else is a 404.

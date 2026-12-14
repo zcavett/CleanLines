@@ -113,7 +113,7 @@ button.segment.late b { color: var(--red); }
 
 /* What a job needs. Late and "your move" stand out; waiting does not. */
 .next { display: block; font-size: 0.875rem; font-weight: 600; }
-.next::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; background: currentColor; }
+.next:not(button)::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; background: currentColor; }
 .next.late { color: var(--red); } .next.to_do::before { background: var(--accent); } .next.waiting { color: var(--muted); font-weight: 400; }
 .next.waiting::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
 
@@ -151,6 +151,9 @@ main:has(.board, .job-list) { max-width: 1560px; }
 .back { font-size: 0.875rem; color: var(--muted); justify-self: start; margin-bottom: -10px; }
 .back::before { content: "‹ "; }
 .job-head { display: flex; align-items: center; gap: 18px; }
+button.cover-button { position: relative; padding: 0; border: 0; background: none; flex: none; overflow: hidden; border-radius: var(--radius); }
+.cover-button .change { position: absolute; inset: auto 0 0; padding: 2px 0; font-size: 0.75rem; color: #fff; background: rgb(20 25 30 / 65%); }
+.photo[aria-pressed=true] img { outline: 3px solid #e8733a; outline-offset: -3px; }
 .job-head .cover { width: 104px; height: 78px; border-radius: var(--radius); flex: none; font-size: 1.3rem; }
 .job-title { flex: 1; min-width: 0; } .job-title p { margin: 3px 0 0; }
 .stage-bar { display: flex; align-items: center; gap: 12px; }

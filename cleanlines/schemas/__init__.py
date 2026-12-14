@@ -39,7 +39,7 @@ from .job import (
     NextStepSchema, Note, TaskSchema, TaskUpdateSchema,
 )
 from .people import PersonSchema
-from .photo import PhotoFilter, PhotoFilterSchema, PhotoSchema, PhotoUpdateSchema, PhotoUpload, PhotoUploadSchema
+from .photo import CoverRequest, CoverSchema, PhotoFilter, PhotoFilterSchema, PhotoSchema, PhotoUpdateSchema, PhotoUpload, PhotoUploadSchema
 from .receipt import ReceiptSchema, ReceiptUpload, ReceiptUploadSchema
 from .report import DashboardFilter, DashboardFilterSchema, DashboardSchema, YearEndSummarySchema
 from .session import Credentials, CredentialsSchema, UserSchema
@@ -51,7 +51,7 @@ from .work import (
 __all__ = [
     "ActivitySchema", "Approval", "ApprovalSchema", "CatalogItemSchema", "ChangeOrderApproval",
     "ChangeOrderApprovalSchema", "ChangeOrderInvoiceRequest",
-    "ChangeOrderInvoiceRequestSchema", "ChangeOrderSchema", "ContractChangeSchema", "Credentials", "CredentialsSchema", "CustomerFilter",
+    "ChangeOrderInvoiceRequestSchema", "ChangeOrderSchema", "ContractChangeSchema", "CoverRequest", "CoverSchema", "Credentials", "CredentialsSchema", "CustomerFilter",
     "CustomerFilterSchema", "CustomerSchema", "DashboardFilter", "DashboardFilterSchema", "DashboardSchema", "EstimateFilter", "EstimateFilterSchema",
     "EstimateSchema", "ExpenseSchema", "InvoiceFilter", "InvoiceFilterSchema", "InvoiceRequest",
     "InvoiceRequestSchema", "InvoiceSchema", "JobCardSchema", "JobFilter", "JobFilterSchema", "JobSchema", "JobSummarySchema",

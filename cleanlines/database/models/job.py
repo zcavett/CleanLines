@@ -164,6 +164,8 @@ class Photo(Base):
     longitude: Mapped[float | None]
 
     phase: Mapped[PhotoPhase | None]
+    # Chosen as the job's picture. At most one per job; with none chosen, the latest photo is used.
+    is_cover: Mapped[bool] = mapped_column(default=False)
     caption: Mapped[str] = mapped_column(default="")
     exif: Mapped[dict] = mapped_column(JSON, default=dict)  # everything else the camera wrote
 
@@ -213,6 +215,7 @@ class Job(Base):
 
     start_on: Mapped[date | None]
     end_on: Mapped[date | None]
+    hide_cover: Mapped[bool] = mapped_column(default=False)  # show no picture, even if there are photos
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
     tasks: Mapped[list[Task]] = relationship(cascade="all, delete-orphan", order_by=Task.created_at)

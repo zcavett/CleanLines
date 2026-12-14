@@ -6,13 +6,14 @@ import hashlib
 import math
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
 from io import BytesIO
 from uuid import UUID, uuid4
 
 from PIL import ExifTags, Image, ImageOps, UnidentifiedImageError
 from pillow_heif import register_heif_opener
 
-from cleanlines.database.models import Photo, PhotoPhase, utc_now
+from cleanlines.database.models import Job, Photo, PhotoPhase, utc_now
 from cleanlines.errors import UnreadableImage
 
 register_heif_opener()  # teaches Pillow to open HEIC, the iPhone's default format
@@ -199,3 +200,36 @@ def update_photo(photo: Photo, changes: dict) -> None:
 
 def mark_deleted(photo: Photo) -> None:
     photo.deleted_at = utc_now()
+
+
+class CoverChoice(Enum):
+    """Which picture stands for a job on the board and at the top of its page."""
+    LATEST = "latest"  # whatever was taken last, so it keeps up by itself
+    PHOTO = "photo"    # one that somebody picked
+    NONE = "none"
+
+
+@dataclass
+class Cover:
+    choice: CoverChoice
+    photo: Photo | None
+
+    @property
+    def photo_id(self) -> UUID | None:
+        return self.photo.id if self.photo else None
+
+
+def read_cover(job: Job, best_photo: Photo | None) -> Cover:
+    """best_photo comes from JobRepository.list_covers(): the chosen photo, or else the latest."""
+    if job.hide_cover:
+        return Cover(CoverChoice.NONE, None)
+    if best_photo is not None and best_photo.is_cover:
+        return Cover(CoverChoice.PHOTO, best_photo)
+    return Cover(CoverChoice.LATEST, best_photo)
+
+
+def choose_cover(job: Job, choice: CoverChoice, chosen: Photo | None) -> None:
+    """If the chosen photo is deleted later, the job goes back to showing its latest one."""
+    job.hide_cover = choice == CoverChoice.NONE
+    for photo in job.photos:
+        photo.is_cover = photo is chosen

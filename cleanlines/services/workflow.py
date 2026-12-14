@@ -163,7 +163,7 @@ def make_card(
         balance_due=jobs.summarize(job, estimates, invoices).balance_due,
         days_in_status=days_in_status(job),
         next_step=next_step(job, estimates, invoices, today),
-        cover=cover,
+        cover=None if job.hide_cover else cover,
         photo_count=photo_count,
     )
 

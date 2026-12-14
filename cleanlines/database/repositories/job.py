@@ -51,19 +51,22 @@ class JobRepository:
 
     # -- Photos. Queries rather than job.photos, because deleted photos must be left out. --
 
-    def list_covers(self) -> dict[UUID, tuple[Photo, int]]:
-        """Each job's most recent photo and how many photos it has, by job id.
+    def list_covers(self, job_id: UUID | None = None) -> dict[UUID, tuple[Photo, int]]:
+        """Each job's cover photo and how many photos it has, by job id. The cover is the photo
+        somebody chose, or else the most recent one. job_id: only that job.
 
         row_number() and count() here are "window functions": they number and count the rows
         within each job without merging them. Keeping only number 1 leaves one photo per job, so
         a job with 500 photos does not mean loading 500 rows.
         """
-        newest_first = func.row_number().over(
-            partition_by=Photo.job_id, order_by=(Photo.taken_at.desc(), Photo.id.desc())
+        best_first = func.row_number().over(
+            partition_by=Photo.job_id, order_by=(Photo.is_cover.desc(), Photo.taken_at.desc(), Photo.id.desc())
         ).label("position")
         how_many = func.count().over(partition_by=Photo.job_id).label("how_many")
-        ranked = select(Photo.id, newest_first, how_many).where(Photo.deleted_at.is_(None)).subquery()
+        ranked = select(Photo.id, best_first, how_many).where(Photo.deleted_at.is_(None)).subquery()
         query = select(Photo, ranked.c.how_many).join(ranked, ranked.c.id == Photo.id).where(ranked.c.position == 1)
+        if job_id is not None:
+            query = query.where(Photo.job_id == job_id)
         return {photo.job_id: (photo, count) for photo, count in self.session.execute(query)}
 
     def list_photos(self, job_id: UUID, phase: PhotoPhase | None = None) -> list[Photo]:
