@@ -190,6 +190,17 @@ function openWork(item, subs) {
   const fact = (label, value) => (value ? [el("dt", {}, label), el("dd", {}, value)] : null);
   const waiting = subcontractor && ["planned", "asked"].includes(work.status);
 
+  // Every status, not only the next one, so a wrong click can be put right. Nobody has to be asked
+  // or to confirm when our own crew does the work.
+  const statuses = subcontractor ? ["planned", "asked", "confirmed", "done"]
+    : work.own_crew || work.status === "done" ? ["planned", "done"] : [];
+  const statusChips = statuses.map((status) => {
+    const isCurrent = status === work.status;
+    const chip = button(words(status), isCurrent ? () => {} : setStatus(status, `${work.title} set to ${words(status).toLowerCase()}`), "chip");
+    chip.setAttribute("aria-pressed", isCurrent);
+    return chip;
+  });
+
   const remove = async () => {
     dialog.close();
     if (await confirmAction(`Delete "${work.title}"?`)) await act(() => api.delete(url), "Work deleted");
@@ -214,13 +225,14 @@ function openWork(item, subs) {
         work.status === "planned" ? button("Mark as asked", setStatus("asked", "Marked as asked")) : null,
         button("They said yes", setStatus("confirmed", `${subcontractor.name} confirmed`), ""),
         work.status === "asked" ? button("They said no", then(() => api.post(`${url}/decline`), "Taken off this work. Choose somebody else")) : null)) : null,
+    statuses.length ? el("div", { className: "work-status" },
+      el("span", { className: "hint" }, "Change status"), el("div", { className: "chips" }, statusChips)) : null,
     el("div", { className: "form-buttons" },
       work.payments.length ? null : button("Delete", remove, "plain"),
       button("Close", () => dialog.close(), "plain"),
       button("Edit", () => { dialog.close(); editWork({ subs, item }); }),
       subcontractor && Number(work.left_to_pay) > 0 ? button("Record payment", () => { dialog.close(); payFor(item); }) : null,
-      work.status === "done" ? button("Reopen", setStatus("planned", "Work reopened"))
-        : work.own_crew || work.status === "confirmed" ? button("Mark done", setStatus("done", `${work.title} is done`), "") : null),
+      work.status !== "done" && (work.own_crew || work.status === "confirmed") ? button("Mark done", setStatus("done", `${work.title} is done`), "") : null),
   ]);
 }
 

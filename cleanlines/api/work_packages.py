@@ -97,16 +97,17 @@ class WorkPackageAPI(MethodView):
             old_status = work.status
             schedule.update_work(work, changes)
             name = company_name(session, work)
-            if work.status != old_status:
+            if schedule.is_step_back(old_status, work.status) and "status" in changes:
+                # Somebody corrected the status by hand, so the history should not say the dates changed.
+                record_job_event(session, job_id, f"{work.title} set back to {work.status.value}")
+            elif work.status != old_status:
                 happened = {
                     WorkStatus.PLANNED: f"{work.title} changed, so {name} must be asked again",
                     WorkStatus.ASKED: f"Asked {name} to do {work.title}",
                     WorkStatus.CONFIRMED: f"{name} confirmed {work.title}",
                     WorkStatus.DONE: f"{name} finished {work.title}",
                 }
-                # Reopening finished work is not worth a line of its own in the history.
-                if old_status != WorkStatus.DONE:
-                    record_job_event(session, job_id, happened[work.status])
+                record_job_event(session, job_id, happened[work.status])
             return work_schema.dump(work)
 
     def delete(self, job_id: UUID, work_id: UUID):

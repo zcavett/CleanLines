@@ -447,6 +447,20 @@ class ApiTest(unittest.TestCase):
         history = " ".join(entry["text"] for entry in self.request("GET", f"/jobs/{job['id']}/activities"))
         self.assertIn("Change order #1 signed by Pat: Extra trim ($100.00)", history)
 
+    def test_putting_a_wrong_work_status_right(self):
+        job = self.make_job(status="in_progress")
+        sub = self.request("POST", "/subcontractors", {"name": "Ace"}, status=201)
+        work = self.request("POST", f"/jobs/{job['id']}/work-packages", {
+            "title": "Outlets", "subcontractor_id": sub["id"], "start_on": "2026-03-02"}, status=201)
+        url = f"/jobs/{job['id']}/work-packages/{work['id']}"
+        for status in ("confirmed", "asked", "done", "confirmed", "planned"):
+            changed = self.request("PATCH", url, {"status": status})
+            self.assertEqual((changed["status"], changed["subcontractor_id"]), (status, sub["id"]))
+        history = [event["text"] for event in self.request("GET", f"/jobs/{job['id']}/activities")]
+        for text in ("Outlets set back to asked", "Outlets set back to confirmed", "Outlets set back to planned"):
+            self.assertIn(text, history)
+        self.assertFalse([text for text in history if "asked again" in text])
+
     def test_choosing_the_job_picture(self):
         job, other = self.make_job(), self.make_job()
         url = f"/jobs/{job['id']}/cover"

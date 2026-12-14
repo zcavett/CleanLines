@@ -6,6 +6,7 @@ The usual path of a package given to a subcontractor:
 
 If they say no, the package loses its subcontractor and is planned again. Work our own crew
 does needs nobody's confirmation, so it goes straight from planned to done.
+Any status can also be set by hand, to put a wrong click right.
 """
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -67,6 +68,12 @@ def update_work(work: WorkPackage, changes: dict) -> None:
         if work.status in (WorkStatus.ASKED, WorkStatus.CONFIRMED):
             work.status = WorkStatus.PLANNED
     _check(work)
+
+
+def is_step_back(old: WorkStatus, new: WorkStatus) -> bool:
+    """True for e.g. confirmed -> asked. An enum keeps its members in the order they are written."""
+    steps = list(WorkStatus)
+    return steps.index(new) < steps.index(old)
 
 
 def _check(work: WorkPackage) -> None:

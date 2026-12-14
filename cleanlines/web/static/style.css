@@ -410,3 +410,5 @@ body.print { background: #dddbd4; padding: 20px; }
   #message { bottom: 84px; width: calc(100vw - 32px); }
   #page { padding: 20px; } .print-photos, .print-head { grid-template-columns: 1fr; }
 }
+
+.work-status { margin-top: 16px; } .work-status .chips { margin-top: 6px; }
