@@ -81,7 +81,8 @@ waiting. New stages or rules belong there, not in JavaScript. Change a status on
 - Paying a sub creates a job `Expense` with `work_package_id` set, so costs and year-end reports need no special case.
 - Warnings (late, double booked, nobody on it, not confirmed, insurance) are worked out by `build_schedule()`, never
   stored. It needs all jobs, even to show one: a double booking is about two.
-- `web/static/js/timeline.js` draws the swimlanes, for both the Schedule page and a job's Schedule tab.
+- `web/static/js/timeline.js` draws the swimlanes, for both the Schedule page and a job's Schedule tab. Text never
+  leaves its bar: the days get as wide as the text needs and the chart scrolls sideways.
 
 ## Adding an endpoint
 

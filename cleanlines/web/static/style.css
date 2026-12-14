@@ -191,37 +191,43 @@ blockquote { margin: 14px 0 0; padding: 10px 14px; background: var(--bg); border
 /* Schedule: one lane for each sub or job, one column for each day. The bars are laid out by the
    grid in .track; --days, --weeks and --now are set by timeline.js. */
 main:has(.timeline) { max-width: 1560px; }
-.lane { display: grid; grid-template-columns: 180px minmax(0, 1fr); border-top: 1px solid var(--line); }
+.timeline { --track: calc(var(--days) * var(--day, 0px)); overflow-x: auto; }
+.lane { display: grid; grid-template-columns: 180px minmax(var(--track), 1fr); min-width: calc(180px + var(--track)); border-top: 1px solid var(--line); }
 .lane-head { border-top: 0; color: var(--muted); font-size: 0.82rem; }
+/* The names stay put while the days scroll past underneath. */
+.lane > :first-child { position: sticky; left: 0; z-index: 1; background: var(--card); }
 .lane-label { padding: 12px 12px 12px 0; min-width: 0; line-height: 1.3; }
 .lane-label a { color: var(--ink); font-weight: 600; text-decoration: none; } .lane-label a:hover { text-decoration: underline; }
 .open-lane .lane-label strong { color: var(--red); }
 .track {
   position: relative; display: grid; grid-template-columns: repeat(var(--days), minmax(0, 1fr)); grid-auto-flow: row dense;
-  gap: 5px 0; padding: 8px 0; align-content: center; min-height: 58px;
-  /* Saturday and Sunday are the last two sevenths of each week. */
-  background: linear-gradient(90deg, transparent 71.43%, #f0eee8 71.43%) 0 0 / calc(100% / var(--weeks)) 100%;
+  gap: 5px 0; padding: 8px 0; align-content: start; align-items: start; min-height: 58px;
+  /* A line where each week starts, and a light tint on its last two sevenths: the weekend. */
+  background: linear-gradient(90deg, var(--line) 1px, transparent 1px 71.43%, #f8f7f3 71.43%) 0 0 / calc(100% / var(--weeks)) 100%;
 }
-.lane-head .track { min-height: 0; padding: 4px 0; background: none; } .lane-head span { white-space: nowrap; }
+.lane-head .track { min-height: 0; padding: 0 0 6px; background: none; } .lane-head span { white-space: nowrap; }
+.lane-head .day { text-align: center; font-variant-numeric: tabular-nums; color: var(--ink); line-height: 1.3; }
+.lane-head .day small { font-size: 0.7rem; } .lane-head .now, .lane-head .now small { color: var(--accent); font-weight: 700; }
 .has-today .lane:not(.lane-head) .track::before {
   content: ""; position: absolute; top: 0; bottom: 0; left: calc((var(--now) + 0.5) / var(--days) * 100%); border-left: 2px solid var(--accent);
 }
 .work-bar {
-  position: relative; display: block; min-width: 0; padding: 5px 8px; overflow: hidden; text-align: left; border-radius: 5px;
+  position: relative; display: block; min-width: 0; padding: 5px 6px; overflow: clip; text-align: left; border-radius: 5px;
   color: var(--ink); font-weight: 400; font-size: 0.82rem; line-height: 1.25; touch-action: pan-x pan-y;
 }
-.work-bar b, .work-bar span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-bar { white-space: normal; min-height: 42px; margin-inline: 1px; }
+/* Sticky, so that the text stays in view while the start of a long bar is scrolled away. */
+.work-bar b, .work-bar span { display: block; width: fit-content; overflow-wrap: break-word; position: sticky; left: 188px; }
+.work-bar.no-text b, .work-bar.no-text span { display: none; }
 .work-bar b { font-weight: 600; } .work-bar time { display: none; }
 .work-bar.confirmed { --fill: #bfe0dd; } .work-bar.asked { --fill: #fbe3ae; } .work-bar.crew { --fill: #cfdcea; }
 .work-bar.done { --fill: #e6e4dd; color: var(--muted); } .work-bar.planned { --fill: #fff; --edge: 1px dashed #85898c; }
 .work-bar.warn { --edge: 2px solid var(--red); }
 .work-bar, button.work-bar:hover { background: var(--fill); border: var(--edge, 1px solid transparent); }
-button.work-bar.short, button.work-bar.short:hover { background: none; border-color: transparent; border-style: solid; padding-left: calc(var(--part) + 6px); }
-.work-bar.short::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--part); border-radius: 5px; background: var(--fill); border: var(--edge, 0); }
 .work-bar.tentative { opacity: 0.6; }
 button.work-bar:hover { filter: brightness(0.96); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; color: var(--muted); font-size: 0.82rem; }
-.legend span { display: flex; align-items: center; gap: 6px; } .legend .work-bar { width: 22px; height: 14px; padding: 0; border-radius: 3px; }
+.legend span { display: flex; align-items: center; gap: 6px; } .legend .work-bar { width: 22px; height: 14px; padding: 0; min-height: 0; margin: 0; border-radius: 3px; }
 .free { margin: 12px 0 0; }
 .warning { color: var(--red); font-size: 0.875rem; } .warning.insurance, .warning.unconfirmed { color: var(--amber); }
 .work-rows { list-style: none; margin: 0; padding: 0; }
@@ -358,9 +364,9 @@ body.print { background: #dddbd4; padding: 20px; }
   /* The chart becomes a list under each name. */
   .layouts.keep { display: flex; } .toolbar:has(.keep) { flex-wrap: wrap; }
   .lane { display: block; padding: 10px 0; } .lane-head { display: none; } .lane-label { padding: 0 0 6px; }
+  .lane { min-width: 0; } .lane > :first-child { position: static; } .work-bar.no-text b, .work-bar.no-text span { display: block; }
   .track { display: grid; grid-template-columns: minmax(0, 1fr); background: none; padding: 0; min-height: 0; }
   .track .work-bar { grid-column: 1 !important; padding: 9px 12px; font-size: 0.925rem; } .work-bar time { display: block; color: var(--muted); }
-  button.work-bar.short, button.work-bar.short:hover { background: var(--fill); border: var(--edge, 1px solid transparent); padding-left: 12px; } .work-bar.short::before { display: none; }
   .has-today .lane:not(.lane-head) .track::before { display: none; }
   .sub-page { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .tabs a { padding: 8px 10px; }

@@ -11,12 +11,13 @@ import { addDays, dateRange, daysBetween, el, shortDay, today } from "./dom.js";
 // text:    (item) => [title, smaller text]
 // onOpen:  (item) => ..., when a bar is clicked
 // onMove:  (item, days) => ..., when a bar is dragged sideways with the mouse
-export function timeline({ lanes, start, weeks, text, onOpen, onMove }) {
+// compact: squeeze everything into the width of the screen
+// scroll:  { left }, an object the caller keeps, so that the position survives a redraw
+export function timeline({ lanes, start, weeks, text, onOpen, onMove, compact = false, scroll = {} }) {
   const days = weeks * 7;
   const now = daysBetween(start, today());
-  const head = el("div", { className: "lane lane-head" }, el("div", {}),
-    el("div", { className: "track" }, Array.from({ length: weeks }, (_, week) =>
-      el("span", { style: `grid-column: ${week * 7 + 1} / span 7` }, shortDay(addDays(start, week * 7))))));
+  const bars = [];  // [{ node, length }], for fitText below
+  const head = el("div", { className: "lane lane-head" }, el("div", {}), el("div", { className: "track" }, heading()));
 
   const node = el("div", { className: "timeline" }, head, lanes.map((lane) =>
     el("div", { className: `lane ${lane.className ?? ""}` },
@@ -28,25 +29,64 @@ export function timeline({ lanes, start, weeks, text, onOpen, onMove }) {
   node.style.setProperty("--weeks", weeks);
   node.style.setProperty("--now", now);
   if (now >= 0 && now < days) node.classList.add("has-today");
+  // This runs once the chart is on the page, and again whenever its width changes.
+  let isFirst = true;
+  new ResizeObserver(() => {
+    if (!node.isConnected) return;
+    fitText();
+    if (isFirst) {
+      // Start at yesterday, or wherever the user had scrolled to before the chart was redrawn.
+      const column = node.querySelector(".track").clientWidth / days;
+      node.scrollLeft = scroll.left ?? Math.max(0, now - 1) * column;
+      node.onscroll = () => (scroll.left = node.scrollLeft);
+    }
+    isFirst = false;
+  }).observe(node);
+
+  // Up to five weeks there is room for every day. Beyond that, only the Mondays are named.
+  function heading() {
+    if (weeks > 5) {
+      return Array.from({ length: weeks }, (_, week) =>
+        el("span", { className: "week", style: `grid-column: ${week * 7 + 1} / span 7` }, shortDay(addDays(start, week * 7))));
+    }
+    return Array.from({ length: days }, (_, index) => {
+      const [month, number] = shortDay(addDays(start, index)).split(" ");
+      return el("span", { className: index === now ? "day now" : "day", style: `grid-column: ${index + 1}` },
+        el("small", {}, index === 0 || number === "1" ? month : "MTWTFSS"[index % 7]), number);
+    });
+  }
+
+  // Make the days wide enough for every bar to hold its own text, wrapped onto several lines if
+  // need be. When that is wider than the screen, the chart scrolls sideways. The compact chart
+  // always fits the screen instead, and leaves out text that would not be readable.
+  function fitText() {
+    const available = node.querySelector(".track").clientWidth / days;
+    let widest = 0;
+    for (const { node: bar, length } of bars) {
+      bar.style.width = "min-content";  // as narrow as its longest word
+      const needed = (bar.offsetWidth + 4) / length;  // 4: the gaps between bars, and rounding
+      bar.style.width = "";
+      if (compact) bar.classList.toggle("no-text", needed > available);
+      else widest = Math.max(widest, needed);
+    }
+    node.style.setProperty("--day", `${Math.min(Math.ceil(widest), 110)}px`);
+  }
 
   function bar(item) {
     const { work, warnings } = item;
     // A bar that starts before the first day shown, or ends after the last, is cut off there.
     const first = Math.max(0, daysBetween(start, work.start_on));
     const last = Math.min(days - 1, daysBetween(start, work.end_on));
-    // A bar of a day or two is too narrow to read. Its text goes beside it, in extra columns, and
-    // style.css colours only the part that is really work (--part).
     const length = last - first + 1;
-    const isShort = length < days / 10;
-    const room = isShort ? Math.min(length + Math.ceil(days / 7), days - first) : length;
     const [title, detail] = text(item);
     const dates = dateRange(work.start_on, work.end_on);
     const classes = ["work-bar", work.own_crew && work.status !== "done" ? "crew" : work.status,
-      warnings.length ? "warn" : "", isShort ? "short" : "", item.job_status === "lead" || item.job_status === "estimating" ? "tentative" : ""];
+      warnings.length ? "warn" : "", item.job_status === "lead" || item.job_status === "estimating" ? "tentative" : ""];
     const node = el("button", {
-      type: "button", className: classes.filter(Boolean).join(" "), style: `grid-column: ${first + 1} / span ${room}; --part: ${(length / room) * 100}%`,
+      type: "button", className: classes.filter(Boolean).join(" "), style: `grid-column: ${first + 1} / span ${length}`,
       title: [title, detail, dates, ...warnings.map((warning) => warning.text)].filter(Boolean).join("\n"),
     }, el("b", {}, title), el("span", {}, detail), el("time", {}, dates));
+    bars.push({ node, length });
     let dragged = false;
     node.onclick = () => { if (!dragged) onOpen(item); };
 

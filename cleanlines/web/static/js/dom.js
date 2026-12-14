@@ -28,6 +28,11 @@ export function money(amount) {
   return Number(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
 }
 
+// Without the cents, for places where they are only noise.
+export function dollars(amount) {
+  return money(Math.round(Number(amount))).replace(".00", "");
+}
+
 export function percent(value) {
   return `${Number(value)}%`;
 }

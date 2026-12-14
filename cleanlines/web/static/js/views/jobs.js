@@ -2,7 +2,7 @@
 // contractor opens this screen with. The rules behind "next" are in services/workflow.py.
 
 import { api } from "../api.js";
-import { address, button, el, empty, link, money, showError, showMessage, table, words } from "../dom.js";
+import { address, button, dollars, el, empty, link, showError, showMessage, table, words } from "../dom.js";
 import { openForm } from "../forms.js";
 import { refresh } from "../main.js";
 import { picker } from "../picker.js";
@@ -72,7 +72,6 @@ const FILTERS = {
 // Kept outside the function so that leaving for a job and coming back changes nothing.
 const shown = { search: "", filter: "all", layout: localStorage.getItem("jobs-layout") ?? "board" };
 
-const dollars = (amount) => money(Math.round(Number(amount))).replace(".00", "");  // cents are noise here
 const addUp = (cards) => cards.reduce((sum, card) => sum + Number(card.value), 0);  // for display only
 
 export function nextStep(step) {

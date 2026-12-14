@@ -3,7 +3,7 @@
 
 import { act } from "../actions.js";
 import { api } from "../api.js";
-import { addDays, button, card, dateRange, daysBetween, el, empty, link, money, pill, showMessage, table, today, words } from "../dom.js";
+import { addDays, button, card, dateRange, daysBetween, dollars, el, empty, link, money, pill, showMessage, table, today, words } from "../dom.js";
 import { confirmAction, openDialog, openForm } from "../forms.js";
 import { refresh } from "../main.js";
 import { picker } from "../picker.js";
@@ -16,7 +16,8 @@ const urlOf = ({ work }) => `/jobs/${work.job_id}/work-packages/${work.id}`;
 const monday = (date) => addDays(date, -((new Date(`${date}T00:00Z`).getUTCDay() + 6) % 7));
 
 // Kept outside the functions so that the page looks the same when you come back to it.
-const shown = { lanes: "subs", weeks: 4, start: null, allProblems: false };
+const shown = { lanes: "subs", compact: false, start: null, allProblems: false, scroll: {} };
+const scrollOfJob = new Map();  // the same for each job's chart, by job id
 
 export async function schedulePage(view) {
   const [items, subs, jobs] = await Promise.all(["/schedule", "/subcontractors", "/jobs"].map((path) => api.get(path)));
@@ -30,10 +31,15 @@ export async function schedulePage(view) {
     segment.setAttribute("aria-pressed", value === current);
     return segment;
   }));
-  const move = (days) => { shown.start = days ? addDays(shown.start, days) : monday(today()); draw(); };
+  const move = (days) => { 
+    shown.start = days ? addDays(shown.start, days) : monday(today());
+    shown.scroll = {};
+    draw();
+  };
 
   function draw() {
-    const end = addDays(shown.start, shown.weeks * 7 - 1);
+    const weeks = shown.compact ? 8 : 4;
+    const end = addDays(shown.start, weeks * 7 - 1);
     const earlier = button("‹", () => move(-7), "secondary");
     const later = button("›", () => move(7), "secondary");
     earlier.ariaLabel = "One week earlier";
@@ -42,16 +48,17 @@ export async function schedulePage(view) {
       choice([["subs", "By sub"], ["jobs", "By job"]], shown.lanes, (value) => (shown.lanes = value)),
       el("div", { className: "actions" },
         earlier, button("Today", () => move(0)), later,
-        choice([[2, "2 weeks"], [4, "4 weeks"], [8, "8 weeks"]], shown.weeks, (value) => (shown.weeks = value))));
+        choice([[false, "Day by day"], [true, "8 weeks"]], shown.compact, (value) => (shown.compact = value))));
 
     const visible = items.filter(({ work }) => work.start_on && work.start_on <= end && work.end_on >= shown.start);
     const lanes = shown.lanes === "subs" ? lanesBySub(visible) : lanesByJob(visible);
     const busy = new Set(visible.map((item) => item.subcontractor?.id));
     const free = subs.filter((sub) => !busy.has(sub.id));
     chart.replaceChildren(
-      lanes.length ? chartOf(lanes, shown.start, shown.weeks, shown.lanes === "subs" ? byJobName : byWho, subs)
+      lanes.length ? chartOf(lanes, shown.start, weeks, shown.lanes === "subs" ? byJobName : byWho, subs, shown)
         : empty("No work planned in these weeks."),
       legend(),
+      shown.compact ? el("p", { className: "hint free wide-only" }, "Point at a bar to see what it is, or click to open it.") : "",
       free.length ? el("p", { className: "hint free" }, "Free in these weeks: ",
         free.map((sub, index) => [index ? ", " : "", link(sub.name, `#/subs/${sub.id}`), sub.trade ? ` (${sub.trade.toLowerCase()})` : ""])) : "");
   }
@@ -81,8 +88,9 @@ export async function scheduleTab(body, job) {
   if (dated.length) {
     const start = monday(dated[0].work.start_on);  // the API sorts by date
     const end = dated.map(({ work }) => work.end_on).sort().at(-1);
+    if (!scrollOfJob.has(job.id)) scrollOfJob.set(job.id, {});
     const weeks = Math.max(2, Math.ceil((daysBetween(start, end) + 1) / 7));
-    body.append(card("Who does what", add, chartOf(lanesBySub(dated), start, weeks, (item) => [item.work.title, item.work.agreed_price === null ? "" : money(item.work.agreed_price)], subs), legend()));
+    body.append(card("Who does what", add, chartOf(lanesBySub(dated), start, weeks, (item) => [item.work.title, item.work.agreed_price === null ? "" : dollars(item.work.agreed_price)], subs, { scroll: scrollOfJob.get(job.id) }), legend()));
   }
   body.append(card("Work packages", dated.length ? null : add, table(
     [["Work"], ["Who"], ["Dates"], ["Status"], ["Price", "num"], ["Left to pay", "num"]],
@@ -98,8 +106,8 @@ export async function scheduleTab(body, job) {
 const byJobName = (item) => [item.job_name, item.work.title];
 const byWho = (item) => [item.work.title, who(item)];
 
-function chartOf(lanes, start, weeks, text, subs) {
-  return timeline({ lanes, start, weeks, text, onOpen: (item) => openWork(item, subs), onMove: moveWork });
+function chartOf(lanes, start, weeks, text, subs, { compact, scroll }) {
+  return timeline({ lanes, start, weeks, text, compact, scroll, onOpen: (item) => openWork(item, subs), onMove: moveWork });
 }
 
 // Work nobody has been found for comes first, then our own crew, then the subs by name.
