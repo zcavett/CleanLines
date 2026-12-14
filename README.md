@@ -1,29 +1,132 @@
 # CleanLines
 
-Jobs, jobsite photos, estimates and invoicing for a small contracting business, in one place.
+Jobs, jobsite photos, estimates, invoicing and subcontractor scheduling for a small contracting
+business, in one place. It is not accounting software: the books stay in Wave or QuickBooks, fed by CSV exports.
+
 A proof of concept written to be read: each layer has one job, and the comments explain why.
+
+## What it does
+
+- **Jobs:** a board of every job by stage, each showing the one thing it needs next. Tasks, expenses and history.
+- **Photos:** taken on site or uploaded, including iPhone HEIC files.
+- **Estimates and invoices:** deposits, progress billing, change orders and payments, with pages to print.
+- **Subcontractors:** who does which part of a job, what they charge, and their insurance and W-9.
+- **Schedule:** one row per company, for a single job or for all of them, with warnings such as double bookings.
+- **Customers:** contact details, and whether they prefer a call, a text or an email. Subcontractors have this too.
+- **Year-end:** income, sales tax and costs, with CSV exports.
 
 ## Run it
 
+There are two ways. Use **Python** to change the code: the server reloads when you save a file.
+Use **Docker** to run the app the way a server would, without installing Python or any packages.
+Each way keeps its own data, so what you enter in one does not appear in the other.
+
+### With Python
+
+Needs Python 3.14. From the project folder:
+
 ```sh
-python -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 .venv/bin/alembic upgrade head                        # create the database
 .venv/bin/flask --app cleanlines.app seed-demo        # example data; prints a demo login
 .venv/bin/python -m cleanlines.app                    # http://127.0.0.1:5001
-.venv/bin/python -m unittest                          # tests
 ```
 
 To start with your own data, skip `seed-demo` and run `.venv/bin/flask --app cleanlines.app create-user`.
-API docs are at http://127.0.0.1:5001/api/docs (log in first).
 
-Set `DATABASE_URL` to use another database (default: SQLite in `instance/cleanlines.db`),
-and `DATABASE_ECHO=true` to print every SQL statement. `COMPANY_NAME` and `COMPANY_DETAILS` appear on
-printed estimates and invoices. All settings are in `cleanlines/config.py`.
+Run the tests with `.venv/bin/python -m unittest`.
+
+After every `git pull`, install any new packages and update the database. Your data is kept:
+
+```sh
+.venv/bin/pip install -r requirements.txt
+.venv/bin/alembic upgrade head
+```
+
+### With Docker
+
+**1. Install Docker.** On a Mac, [Docker Desktop](https://docs.docker.com/desktop/) works, or the smaller Colima:
+
+```sh
+brew install colima docker docker-compose docker-buildx
+colima start                                          # again after each restart of the Mac
+```
+
+If `docker compose` is then an unknown command, do what `brew info docker-compose` says under "Caveats".
+On Ubuntu, follow [Docker's instructions](https://docs.docker.com/engine/install/ubuntu/).
+
+**2. Start the app.** From the project folder:
+
+```sh
+docker compose up -d --build                          # http://127.0.0.1:8000
+```
+
+**3. Add a login.** Pick one:
+
+```sh
+docker compose exec app flask --app cleanlines.app create-user    # start with your own data
+docker compose exec app flask --app cleanlines.app seed-demo      # example data; prints a demo login
+```
+
+Everyday commands:
+
+| To do this | Run |
+|---|---|
+| Update after a `git pull` or a code change | `docker compose up -d --build` |
+| See the logs | `docker compose logs -f` |
+| Stop | `docker compose down` |
+| Start again | `docker compose up -d` |
+
+There is no separate database step: the container runs `alembic upgrade head` each time it starts.
+
+**Where the data is.** The database, photos and secret key are in a Docker volume, outside the container.
+Updating or stopping the app keeps them. **`docker compose down -v` deletes them for good.**
+
+**Back up** by copying them out while the app is stopped, so that nothing changes half way:
+
+```sh
+docker compose stop
+docker compose cp app:/app/instance ../cleanlines-backup-$(date +%Y-%m-%d)
+docker compose start
+```
+
+Keep the copy on another computer. It holds customer details and the key that signs logins, so keep it private.
+
+**How it works.** `Dockerfile` builds the image, `.dockerignore` lists what stays out of it, and
+`compose.yaml` runs it. The comments in each explain every step.
+
+**Not ready for the public internet yet.** The app only accepts connections from the computer it runs on.
+Before that changes it needs https, a limit on login attempts and automatic backups. Never use the demo
+login on a public server: its password is in this repository.
+
+## Settings
+
+Settings are environment variables. With Python, put them in front of the command:
+`COMPANY_NAME="Smith Tile" .venv/bin/python -m cleanlines.app`. With Docker, write them in a file named
+`.env` next to `compose.yaml`, one `NAME=value` per line, then run `docker compose up -d`.
+
+| Setting | What it does | With Docker |
+|---|---|---|
+| `COMPANY_NAME`, `COMPANY_DETAILS` | Printed at the top of estimates and invoices | yes |
+| `HTTPS_ONLY` | `true` sends the login cookie over https only. Logging in over plain http then stops working | yes |
+| `TZ` | Time zone that decides when "today" starts, such as `America/Chicago` (the default in Docker) | yes |
+| `DATABASE_URL` | Another database. Default: SQLite in `instance/cleanlines.db` | no |
+| `DATABASE_ECHO` | `true` prints every SQL statement | no |
+| `UPLOAD_FOLDER` | Where photos are kept. Default: `instance/uploads` | no |
+| `SECRET_KEY` | Signs the login cookie. Default: a random one, kept in `instance/secret_key` | no |
+| `HOST` | `0.0.0.0` lets a phone on the same wifi open the development server | no |
+
+"No" means `compose.yaml` does not pass it on; add it under `environment` there if you need it.
+See `cleanlines/config.py` for more.
+
+API docs are at `/api/docs` on either address (log in first).
 
 ## How a job flows
 
 ```
-lead -> estimate -> approved -> deposit invoice -> photos, tasks, expenses, change orders
+lead -> estimate -> approved -> deposit invoice
+     -> photos, tasks, expenses, change orders, subcontractors' work
      -> progress or final invoice -> payments -> closed
 ```
 
@@ -39,7 +142,7 @@ cleanlines/
 
   api/              HTTP. One Blueprint per module, MethodView classes, routes added at the bottom
   schemas/          Marshalling. marshmallow schemas: JSON in (load + validate), JSON out (dump)
-  services/         Business rules: pricing, invoicing, year-end totals. Plain functions on models
+  services/         Business rules: pricing, invoicing, schedule, next step, year-end totals
   database/
     database.py     Database: engine, session factory, session() = one transaction
     models/         SQLAlchemy tables, grouped into aggregates (see models/__init__.py)

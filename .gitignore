@@ -14,3 +14,6 @@ instance/
 
 # macOS
 .DS_Store
+
+# Settings for Docker Compose. They differ per computer and can be private.
+.env
