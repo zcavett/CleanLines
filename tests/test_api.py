@@ -1,4 +1,5 @@
 """The HTTP API end to end, through Flask's test client and an in-memory database."""
+import base64
 import unittest
 from io import BytesIO
 from uuid import UUID, uuid4
@@ -49,7 +50,7 @@ class ApiTest(unittest.TestCase):
             "description": "Extra trim", "line_items": [{"description": "Trim", "quantity": "1", "unit_cost": "100"}],
         }, status=201)
         if approve:
-            self.request("POST", f"/jobs/{job['id']}/change-orders/{change_order['id']}/approve")
+            self.request("POST", f"/jobs/{job['id']}/change-orders/{change_order['id']}/approve", {"approved_by": "Pat"})
         return change_order
 
     def upload(self, job, data=None, status=201, **form):
@@ -359,6 +360,92 @@ class ApiTest(unittest.TestCase):
 
         self.assertEqual(self.client.delete(f"/api/jobs/{job['id']}").status_code, 204)
         self.assertEqual(len(storage.files), 3)  # only the other job's photo is left
+
+    def test_receipts(self):
+        job = self.make_job()
+        files = self.app.extensions["storage"].files
+        expenses = f"/jobs/{job['id']}/expenses"
+        tile = self.request("POST", expenses, {"description": "Tile", "amount": "90", "spent_on": "2026-03-02"}, status=201)
+        self.request("POST", expenses, {"description": "Screws", "amount": "5", "spent_on": "2026-03-03"}, status=201)
+        self.assertEqual(tile["receipts"], [])
+        url = f"/api{expenses}/{tile['id']}/receipts"
+
+        def attach(data, name, status):
+            response = self.client.post(url, data={"receipt": (BytesIO(data), name)})
+            self.assertEqual(response.status_code, status, response.get_json())
+            return response.get_json()
+
+        picture = attach(make_picture(format="HEIF"), "IMG_2.heic", 201)
+        self.assertEqual(attach(make_picture(format="HEIF"), "IMG_2.heic", 200)["id"], picture["id"])  # a retry
+        pdf = attach(b"%PDF-1.7 a store's email", "order.pdf", 201)
+        self.assertEqual((len(files), pdf["urls"]["thumb"], pdf["uploaded_by"]), (4, None, "Sam"))
+        attach(b"<script>alert(1)</script>", "fake.pdf", 400)  # the name does not make it a PDF
+        self.assertEqual(len(files), 4)
+
+        thumb = self.client.get(picture["urls"]["thumb"])
+        original = self.client.get(pdf["urls"]["original"])
+        self.assertEqual((thumb.content_type, original.content_type), ("image/jpeg", "application/pdf"))
+        self.assertEqual(original.headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(self.client.get(f"{url}/{pdf['id']}/thumb").status_code, 404)
+
+        listed = self.request("GET", expenses)
+        self.assertEqual([r["original_filename"] for r in listed[0]["receipts"]], ["IMG_2.heic", "order.pdf"])
+        self.assertEqual(self.request("GET", f"/jobs/{job['id']}/photos"), [])  # not a jobsite photo
+        export = self.client.get("/api/reports/expenses/2026.csv").get_data(as_text=True).splitlines()
+        self.assertTrue(export[1].endswith("90.00,yes") and export[2].endswith("5.00,NO"), export)
+
+        # Files go when the receipt, the expense or the whole job is deleted.
+        self.assertEqual(self.client.delete(f"{url}/{picture['id']}").status_code, 204)
+        self.assertEqual(len(files), 1)
+        self.assertEqual(self.client.delete(f"/api{expenses}/{tile['id']}").status_code, 204)
+        self.assertEqual(files, {})
+        attach(make_picture(), "late.jpg", 404)
+        tile = self.request("POST", expenses, {"description": "Tile", "amount": "90"}, status=201)
+        url = f"/api{expenses}/{tile['id']}/receipts"
+        attach(make_picture(), "a.jpg", 201)
+        self.assertEqual(self.client.delete(f"/api/jobs/{job['id']}").status_code, 204)
+        self.assertEqual(files, {})
+
+    def test_change_order_from_draft_to_signed(self):
+        job = self.make_job(status="in_progress", start_on="2026-03-01", end_on="2026-03-20")
+        self.make_estimate(job)  # 600.00 plus 8% tax
+        files = self.app.extensions["storage"].files
+        order = self.make_change_order(job, approve=False)
+        self.assertEqual((order["number"], order["status"], order["reason"]), (1, "draft", None))
+        url = f"/jobs/{job['id']}/change-orders/{order['id']}"
+        body = {"description": "Extra trim", "reason": "customer_request", "days_added": 2, "answer_by": "2026-03-12",
+                "line_items": [{"description": "Trim", "quantity": "1", "unit_cost": "150"},
+                               {"description": "Credit: old trim", "quantity": "1", "unit_cost": "-50"}]}
+        order = self.request("PUT", url, body)
+        self.assertEqual((order["subtotal"], len(order["line_items"]), order["number"]), ("100.00", 2, 1))
+        self.assertEqual(self.request("POST", f"{url}/send")["status"], "sent")
+        change = self.request("GET", f"{url}/contract")
+        self.assertEqual((change["original_contract"], change["new_contract"], change["this_change_with_tax"],
+                          change["finish_after"]), ("600.00", "700.00", "108.00", "2026-03-22"))
+
+        picture = "data:image/png;base64," + base64.b64encode(make_picture(format="PNG")).decode()
+        self.request("POST", f"{url}/approve", status=415)
+        self.request("POST", f"{url}/approve", {"signature": picture}, status=400)  # a name is required
+        for bad in ("hello", "data:image/png;base64,AAAA", "data:image/svg+xml;base64,PHN2Zz4="):
+            self.request("POST", f"{url}/approve", {"approved_by": "Pat", "signature": bad}, status=400)
+        self.assertEqual(files, {})
+        signed = self.request("POST", f"{url}/approve", {"approved_by": "Pat", "signature": picture})
+        self.assertEqual((signed["status"], len(files)), ("approved", 1))
+        self.assertEqual(self.client.get(signed["signature_url"]).content_type, "image/png")
+        self.assertEqual(self.request("GET", f"/jobs/{job['id']}")["end_on"], "2026-03-22")
+        self.request("PUT", url, body, status=409)
+        self.request("POST", f"{url}/approve", {"approved_by": "Pat", "signature": picture}, status=409)
+        self.assertEqual(len(files), 1)  # the refused one left nothing behind
+
+        reopened = self.request("POST", f"{url}/reopen")
+        self.assertEqual((reopened["status"], reopened["signature_url"], files), ("draft", None, {}))
+        self.assertEqual(self.client.get(f"/api{url}/signature").status_code, 404)
+        self.assertEqual(self.request("POST", f"{url}/decline")["status"], "declined")
+        self.request("DELETE", url, status=409)
+        self.request("POST", f"{url}/reopen")
+        self.assertEqual(self.client.delete(f"/api{url}").status_code, 204)
+        history = " ".join(entry["text"] for entry in self.request("GET", f"/jobs/{job['id']}/activities"))
+        self.assertIn("Change order #1 signed by Pat: Extra trim ($100.00)", history)
 
     def test_bad_uploads_store_nothing(self):
         job = self.make_job()

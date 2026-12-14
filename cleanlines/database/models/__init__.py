@@ -7,7 +7,7 @@ Aggregates are groups of objects that are always loaded and saved together throu
     Customer        root, no parts
     CatalogItem     root, no parts
     Subcontractor   root, no parts
-    Job             root -> Task, Expense, WorkPackage, Photo, Activity, ChangeOrder -> LineItem
+    Job             root -> Task, Expense -> Receipt, WorkPackage, Photo, Activity, ChangeOrder -> LineItem
     Estimate        root -> LineItem
     Invoice         root -> LineItem, Payment
 
@@ -20,18 +20,18 @@ to read the ones it bills to work out its total.
 """
 from .base import Base, utc_now
 from .billing import (
-    ChangeOrder, Estimate, EstimateStatus, Invoice, InvoiceStatus, LineItem, Payment, PaymentMethod,
+    ChangeOrder, ChangeOrderStatus, ChangeReason, Estimate, EstimateStatus, Invoice, InvoiceStatus, LineItem, Payment, PaymentMethod,
 )
 from .catalog import CatalogItem, ItemKind
 from .contact import ContactMethod
 from .customer import Customer
-from .job import Activity, ActivityKind, Expense, Job, JobStatus, Photo, PhotoPhase, Task, WorkPackage, WorkStatus
+from .job import Activity, ActivityKind, Expense, Job, JobStatus, Photo, PhotoPhase, Receipt, Task, WorkPackage, WorkStatus
 from .subcontractor import Subcontractor
 from .user import User
 
 __all__ = [
-    "Activity", "ActivityKind", "Base", "CatalogItem", "ChangeOrder", "ContactMethod", "Customer",
+    "Activity", "ActivityKind", "Base", "CatalogItem", "ChangeOrder", "ChangeOrderStatus", "ChangeReason", "ContactMethod", "Customer",
     "Estimate", "EstimateStatus", "Expense", "Invoice", "InvoiceStatus", "ItemKind", "Job", "JobStatus",
-    "LineItem", "Payment", "PaymentMethod", "Photo", "PhotoPhase", "Subcontractor", "Task", "User",
+    "LineItem", "Payment", "PaymentMethod", "Photo", "PhotoPhase", "Receipt", "Subcontractor", "Task", "User",
     "WorkPackage", "WorkStatus", "utc_now",
 ]

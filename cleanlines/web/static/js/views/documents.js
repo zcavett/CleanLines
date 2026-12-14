@@ -1,4 +1,4 @@
-// Estimates, change orders and invoices on a job's Money tab. The buttons shown for each one
+// Estimates and invoices on a job's Money tab. The buttons shown for each one
 // depend on its status; the API has the final say and refuses anything against the rules.
 
 import { act } from "../actions.js";
@@ -8,7 +8,7 @@ import { confirmAction, lineEditor, openForm } from "../forms.js";
 import { refresh } from "../main.js";
 
 // Records refer to each other by id. People need the number: "Invoice #1001".
-const numberOf = (records, id) => records.find((record) => record.id === id)?.number ?? "?";
+export const numberOf = (records, id) => records.find((record) => record.id === id)?.number ?? "?";
 
 // ---------------------------------------------------------------------------
 // Estimates
@@ -59,7 +59,7 @@ function percentLeft(estimate, invoices) {
 }
 
 function invoiceEstimate(estimate, left, changeOrders) {
-  const ready = changeOrders.filter((order) => order.approved && order.invoice_id === null);
+  const ready = changeOrders.filter((order) => order.status === "approved" && order.invoice_id === null);
   const boxes = ready.map((order) => el("input", { type: "checkbox", value: order.id }));
   openForm({
     title: `Invoice estimate #${estimate.number}`,
@@ -102,74 +102,23 @@ export function estimatesCard(context) {
     ];
   };
   return card("Estimates", button("New estimate", () => editEstimate(context)), estimates.length
-    ? estimates.map((estimate) => document_(estimate, `Estimate #${estimate.number}`, actions(estimate), [
+    ? estimates.map((estimate) => documentRow(estimate, `Estimate #${estimate.number}`, actions(estimate), [
       `Created ${day(estimate.created)}`,
       estimate.approved_on && `approved ${day(estimate.approved_on)} by ${estimate.approved_by}`,
       `${money(estimate.totals.profit)} profit before expenses`]))
     : empty("No estimate yet. Price the work, then print it for the customer."));
 }
 
-// One estimate or invoice: a heading with its total, and the lines folded away underneath.
-function document_(record, title, actions, facts, total = record.totals.total) {
+// One estimate, change order or invoice: a heading with its total, and the lines folded away underneath.
+export function documentRow(record, title, actions, facts, total = record.totals.total) {
   return el("article", { className: "document" },
     el("div", { className: "document-head" },
-      el("div", {}, el("strong", {}, title), " ", pill(record.status), el("div", { className: "hint" }, facts.filter(Boolean).join(" · "))),
+      el("div", {}, el("strong", {}, title), " ", pill(record.status), el("div", { className: "hint" }, facts.filter(Boolean).flatMap((fact, index) => (index ? [" · ", fact] : [fact])))),
       el("strong", { className: "amount" }, money(total))),
     record.line_items.length ? el("details", {}, el("summary", {}, `${record.line_items.length} line${record.line_items.length > 1 ? "s" : ""}`),
       table([["Description"], ["Qty", "num"], ["Price", "num"]],
         record.line_items.map((line) => [line.description, Number(line.quantity), money(line.price)]))) : null,
     el("div", { className: "actions" }, actions));
-}
-
-// ---------------------------------------------------------------------------
-// Change orders
-// ---------------------------------------------------------------------------
-
-export function changeOrdersCard({ job, estimates, changeOrders, invoices, catalog }) {
-  const url = `/jobs/${job.id}/change-orders`;
-  const add = () => {
-    const lines = lineEditor(catalog);
-    openForm({
-      title: "New change order",
-      intro: "Work added to the job after the estimate was agreed.",
-      wide: true,
-      fields: [{ name: "description", label: "What changed?", required: true, placeholder: "Replace rotted subfloor" }],
-      extra: lines.node,
-      save: async (values) => {
-        await api.post(url, { description: values.description, created: today(), line_items: lines.read() });
-        await refresh();
-      },
-    });
-  };
-  const bill = (order) => openForm({
-    title: `Invoice "${order.description}"`,
-    intro: "Makes an invoice for this change order alone. To add it to a progress invoice, invoice the estimate instead.",
-    submit: "Create invoice",
-    fields: [
-      { name: "tax_rate_pct", label: "Sales tax %", type: "decimal", required: true, half: true, value: estimates.at(-1)?.tax_rate_pct },
-      { name: "net_days", label: "Days to pay", type: "number", required: true, half: true, value: 30 },
-    ],
-    save: async (values) => {
-      await api.post(`/jobs/${job.id}/invoice`, {
-        change_order_ids: [order.id], tax_rate_pct: values.tax_rate_pct, net_days: Number(values.net_days), issued: today(),
-      });
-      await refresh();
-    },
-  });
-  const remove = async (order) => {
-    if (await confirmAction(`Delete "${order.description}"?`)) await act(() => api.delete(`${url}/${order.id}`), "Change order deleted");
-  };
-
-  return card("Change orders", button("New change order", add), changeOrders.length
-    ? table([["Change"], ["Status"], ["Price", "num"], ["", "num"]], changeOrders.map((order) => [
-      order.description,
-      order.invoice_id ? `On invoice #${numberOf(invoices, order.invoice_id)}` : pill(order.approved ? "approved" : "pending"),
-      money(order.subtotal),
-      order.invoice_id ? null : el("div", { className: "actions" },
-        button("Delete", () => remove(order), "plain"),
-        order.approved ? button("Invoice", () => bill(order))
-          : button("Approve", () => act(() => api.post(`${url}/${order.id}/approve`), "Change order approved")))]))
-    : empty("None. Write down extra work here before doing it, so it gets paid."));
 }
 
 // ---------------------------------------------------------------------------
@@ -226,9 +175,9 @@ export function invoicesCard({ estimates, invoices }) {
 
   return card("Invoices", null, invoices.length
     ? invoices.map((invoice) => {
-      const node = document_(invoice, `Invoice #${invoice.number}`, actions(invoice), [
+      const node = documentRow(invoice, `Invoice #${invoice.number}`, actions(invoice), [
         invoice.estimate_id && `${percent(invoice.billed_pct)} of estimate #${numberOf(estimates, invoice.estimate_id)}`,
-        ...invoice.change_orders.map((order) => order.description),
+        ...invoice.change_orders.map((order) => `change order #${order.number}`),
         `due ${day(invoice.due)}`,
         invoice.payments.length && `${money(invoice.balance)} still owed`]);
       if (invoice.payments.length) {

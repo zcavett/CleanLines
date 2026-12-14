@@ -1,4 +1,4 @@
-// Fills in the printable pages: an estimate, an invoice, or a job's photo report.
+// Fills in the printable pages: an estimate, a change order, an invoice, or a job's photo report.
 // "Print" in the browser can also save a PDF to send to the customer.
 
 import { api } from "./api.js";
@@ -46,6 +46,31 @@ async function estimatePage() {
   ];
 }
 
+async function changeOrderPage() {
+  const jobId = new URLSearchParams(location.search).get("job");  // from ?job=... in the address
+  const url = `/jobs/${jobId}/change-orders/${recordId}`;
+  const [order, change, job] = await Promise.all([api.get(url), api.get(`${url}/contract`), api.get(`/jobs/${jobId}`)]);
+  const taxRate = Number(change.tax_rate_pct);
+  return [
+    heading(`Change order #${order.number}`, [["Date", day(order.created)], ["Answer needed by", order.approved_on ? "" : day(order.answer_by)]]),
+    await addresses({ customer_id: job.customer_id, job_id: jobId }),
+    el("h2", {}, order.description),
+    order.details ? el("p", { className: "prose" }, order.details) : null,
+    lineTable(order.line_items),
+    totals([["This change", change.this_change],
+      taxRate ? [`With sales tax (${percent(change.tax_rate_pct)})`, change.this_change_with_tax] : null]),
+    el("h2", {}, taxRate ? "Your contract, before sales tax" : "Your contract"),
+    totals([["Original contract", change.original_contract], ["Earlier changes", change.earlier_changes],
+      ["This change", change.this_change], ["New total", change.new_contract]]),
+    order.days_added ? el("p", {}, `This adds ${order.days_added} day${order.days_added === 1 ? "" : "s"} to the job.`,
+      change.finish_after ? ` New finish date: ${day(change.finish_after)}.` : "") : null,
+    order.status === "approved"
+      ? el("div", {}, order.signature_url ? el("img", { className: "signed", src: order.signature_url, alt: "Signature" }) : null,
+        el("p", {}, `Approved ${day(order.approved_on)} by ${order.approved_by}`))
+      : el("div", { className: "signature" }, el("span", {}, "Approved by"), el("span", {}, "Date")),
+  ];
+}
+
 async function invoicePage() {
   const invoice = await api.get(`/invoices/${recordId}`);
   const isPart = Number(invoice.billed_pct) !== 100;
@@ -55,7 +80,7 @@ async function invoicePage() {
     isPart ? el("p", { className: "notice" }, `This invoice bills ${percent(invoice.billed_pct)} of the work below.`) : null,
     invoice.line_items.length ? lineTable(invoice.line_items) : null,
     invoice.change_orders.map((order) => [
-      el("h2", {}, `Change order: ${order.description}${isPart ? " (billed in full)" : ""}`), lineTable(order.line_items)]).flat(),
+      el("h2", {}, `Change order #${order.number}: ${order.description}${isPart ? " (billed in full)" : ""}`), lineTable(order.line_items)]).flat(),
     totals([["Subtotal", invoice.totals.subtotal], [`Sales tax (${percent(invoice.tax_rate_pct)})`, invoice.totals.sales_tax],
       ["Total", invoice.totals.total], invoice.payments.length ? ["Paid", invoice.amount_paid] : null, ["Balance due", invoice.balance]]),
   ].flat();
@@ -73,7 +98,7 @@ async function photosPage() {
 
 document.getElementById("print").onclick = () => window.print();
 document.getElementById("back").onclick = () => history.back();
-const pages = { estimate: estimatePage, invoice: invoicePage, photos: photosPage };
+const pages = { estimate: estimatePage, change_order: changeOrderPage, invoice: invoicePage, photos: photosPage };
 pages[kind]().then(
   (nodes) => page.append(...nodes.filter(Boolean)),
   (error) => page.append(error.message));

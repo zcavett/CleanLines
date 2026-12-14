@@ -1,7 +1,7 @@
 """The path from a price to money in the bank, and the rules along the way:
 
     estimate:      draft -> sent -> approved (now a contract, so it can no longer change)
-    change order:  added to the job -> approved -> billed on an invoice
+    change order:  see change_orders.py. Once approved it is billed on an invoice
     invoice:       draft -> sent -> paid in one or more payments     (or void)
 """
 from datetime import date, timedelta
@@ -10,7 +10,7 @@ from enum import Enum
 from uuid import UUID
 
 from cleanlines.database.models import (
-    CatalogItem, ChangeOrder, Estimate, EstimateStatus, Invoice, InvoiceStatus, Job, LineItem, Payment,
+    CatalogItem, ChangeOrder, ChangeOrderStatus, Estimate, EstimateStatus, Invoice, InvoiceStatus, Job, LineItem, Payment,
 )
 from cleanlines.database.repositories import CatalogRepository
 from cleanlines.errors import Conflict, NotFound
@@ -111,39 +111,21 @@ def reopen_estimate(estimate: Estimate, invoices: list[Invoice]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Change orders
+# Invoices
 # ---------------------------------------------------------------------------
-
-
-def approve_change_order(change_order: ChangeOrder, approved_on: date) -> None:
-    if change_order.approved:
-        raise Conflict("This change order is already approved")
-    if not change_order.line_items:
-        raise Conflict("A change order needs at least one line before it can be approved")
-    change_order.approved = True
-    change_order.approved_on = approved_on
-
-
-def remove_change_order(job: Job, change_order: ChangeOrder) -> None:
-    if change_order.invoice_id is not None:
-        raise Conflict("This change order is already on an invoice")
-    job.change_orders.remove(change_order)  # delete-orphan: leaving the list deletes the row
 
 
 def _attach_change_orders(invoice: Invoice, change_orders: list[ChangeOrder]) -> None:
     for change_order in change_orders:
-        if not change_order.approved:
+        if change_order.status != ChangeOrderStatus.APPROVED:
             raise Conflict(f'"{change_order.description}" is not approved yet')
         if change_order.invoice_id is not None:
             raise Conflict(f'"{change_order.description}" is already on an invoice')
         if change_order in invoice.change_orders:  # the same id twice in one request
             raise Conflict(f'"{change_order.description}" is listed twice')
         invoice.change_orders.append(change_order)
-
-
-# ---------------------------------------------------------------------------
-# Invoices
-# ---------------------------------------------------------------------------
+    if pricing.subtotal(invoice) < 0:
+        raise Conflict("The credit is larger than the rest of this invoice. Bill it together with more work.")
 
 
 def percent_left_to_bill(invoices: list[Invoice]) -> Decimal:

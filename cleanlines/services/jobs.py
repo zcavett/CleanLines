@@ -4,7 +4,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from cleanlines.database.models import (
-    Activity, ActivityKind, ChangeOrder, Estimate, EstimateStatus, Expense, Invoice, InvoiceStatus, Job, JobStatus,
+    Activity, ActivityKind, ChangeOrder, ChangeOrderStatus, Estimate, EstimateStatus, Expense, Invoice, InvoiceStatus, Job, JobStatus,
     Task, utc_now,
 )
 from cleanlines.errors import Conflict, NotFound
@@ -99,6 +99,7 @@ def find_change_order(job: Job, change_order_id: UUID) -> ChangeOrder:
 class JobSummary:
     """The money side of one job. Before sales tax, except for collected and balance_due."""
     contract: Decimal        # approved estimates plus approved change orders
+    changes_waiting: Decimal  # change orders without an answer yet. Not part of the contract
     expected_cost: Decimal   # what the lines on those say the work will cost us
     invoiced: Decimal
     left_to_invoice: Decimal
@@ -113,7 +114,10 @@ class JobSummary:
 def summarize(job: Job, estimates: list[Estimate], invoices: list[Invoice]) -> JobSummary:
     """The caller passes in the job's own estimates and invoices."""
     agreed = [estimate for estimate in estimates if estimate.status == EstimateStatus.APPROVED]
-    agreed += [change_order for change_order in job.change_orders if change_order.approved]
+    agreed += [change_order for change_order in job.change_orders
+               if change_order.status == ChangeOrderStatus.APPROVED]
+    waiting = [change_order for change_order in job.change_orders
+               if change_order.status in (ChangeOrderStatus.DRAFT, ChangeOrderStatus.SENT)]
     sent = [invoice for invoice in invoices if invoice.status == InvoiceStatus.SENT]
 
     # A price on work without a subcontractor is only our own guess, so nothing is agreed yet.
@@ -124,6 +128,7 @@ def summarize(job: Job, estimates: list[Estimate], invoices: list[Invoice]) -> J
     spent = sum((expense.amount for expense in job.expenses), pricing.ZERO)
     return JobSummary(
         contract=contract,
+        changes_waiting=sum((pricing.subtotal(change_order) for change_order in waiting), pricing.ZERO),
         expected_cost=sum((pricing.cost(document) for document in agreed), pricing.ZERO),
         invoiced=invoiced,
         left_to_invoice=contract - invoiced,

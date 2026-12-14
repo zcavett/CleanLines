@@ -6,7 +6,9 @@ from uuid import UUID
 from marshmallow import Schema, ValidationError, fields, post_load, validates_schema
 from marshmallow.validate import Length, Range
 
-from cleanlines.database.models import ChangeOrder, Estimate, EstimateStatus, Invoice, LineItem, Payment, PaymentMethod
+from cleanlines.database.models import (
+    ChangeOrder, ChangeOrderStatus, ChangeReason, Estimate, EstimateStatus, Invoice, LineItem, Payment, PaymentMethod,
+)
 from cleanlines.services import billing, pricing
 from cleanlines.services.billing import InvoiceState
 
@@ -84,19 +86,47 @@ class ChangeOrderSchema(Schema):
     id = fields.UUID(dump_only=True)
     job_id = fields.UUID(dump_only=True)
     invoice_id = fields.UUID(dump_only=True, metadata={"description": "The invoice that billed it, if any"})
-    description = RequiredText(metadata={"example": "Extra trim"})
+    number = fields.Integer(dump_only=True, metadata={"description": "1, 2, 3... on each job"})
+    description = RequiredText(metadata={"example": "Replace rotted subfloor"})
+    details = fields.String(load_default="", metadata={"description": "What is included and why, printed for the customer"})
+    reason = fields.Enum(ChangeReason, by_value=True, allow_none=True, load_default=None)
+    days_added = fields.Integer(load_default=0, validate=Range(min=0, max=365), metadata={
+        "description": "Approving it moves the job's finish date by this much"})
     created = fields.Date(load_default=date.today)
-    approved = fields.Boolean(dump_only=True)
+    answer_by = fields.Date(allow_none=True, load_default=None)
+    # Changed by its own endpoints (/send, /approve, /decline, /reopen), as for estimates.
+    status = fields.Enum(ChangeOrderStatus, by_value=True, dump_only=True)
+    sent_on = fields.Date(dump_only=True)
     approved_on = fields.Date(dump_only=True)
+    approved_by = fields.String(dump_only=True)
+    signature_url = fields.Method("get_signature_url", dump_only=True)
     line_items = fields.List(fields.Nested(LineItemSchema), load_default=list)
     subtotal = fields.Method("get_subtotal", dump_only=True, metadata={"description": "Before sales tax"})
 
     def get_subtotal(self, change_order: ChangeOrder) -> str:
         return str(pricing.to_money(pricing.subtotal(change_order)))
 
+    def get_signature_url(self, change_order: ChangeOrder) -> str | None:
+        if change_order.signature_key is None:
+            return None
+        return f"/api/jobs/{change_order.job_id}/change-orders/{change_order.id}/signature"
+
     @post_load
     def make_change_order(self, data: dict, **kwargs) -> ChangeOrder:
         return ChangeOrder(**data)
+
+
+class ContractChangeSchema(Schema):
+    """Response only: what a change order does to the job. See services/change_orders.py."""
+    original_contract = Money(metadata={"description": "Approved estimates, before sales tax"})
+    earlier_changes = Money()
+    contract_so_far = Money()
+    this_change = Money()
+    new_contract = Money()
+    tax_rate_pct = Percent()
+    this_change_with_tax = Money()
+    finish_before = fields.Date()
+    finish_after = fields.Date()
 
 
 class PaymentSchema(Schema):
@@ -211,6 +241,26 @@ class ApprovalSchema(Schema):
     @post_load
     def make_approval(self, data: dict, **kwargs) -> Approval:
         return Approval(**data)
+
+
+@dataclass
+class ChangeOrderApproval:
+    approved_by: str
+    approved_on: date
+    signature: str | None
+
+
+class ChangeOrderApprovalSchema(Schema):
+    """Body for POST /jobs/<id>/change-orders/<id>/approve."""
+    approved_by = RequiredText(metadata={"example": "Pat Smith, by text"})
+    approved_on = fields.Date(load_default=date.today)
+    # About 750 KB of picture. A signature is nearer 20.
+    signature = fields.String(allow_none=True, load_default=None, validate=Length(max=1_000_000), metadata={
+        "description": "Optional PNG as a data URL, as canvas.toDataURL() makes it", "example": None})
+
+    @post_load
+    def make_approval(self, data: dict, **kwargs) -> ChangeOrderApproval:
+        return ChangeOrderApproval(**data)
 
 
 @dataclass

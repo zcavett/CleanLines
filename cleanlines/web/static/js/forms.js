@@ -95,9 +95,12 @@ export function confirmAction(question, detail, label = "Delete", className = "d
 
 // Rows of line items for estimates and change orders. Each is a catalog item or typed in.
 // Returns { node, read }: put node in the form, and call read() for the lines to send.
-export function lineEditor(catalog, lines = []) {
+// credits: also offer "Add credit", for work taken out. The amount is typed as a plain number and
+// sent as a negative cost without markup, so nobody has to think about minus signs.
+export function lineEditor(catalog, lines = [], { credits = false } = {}) {
   const rows = el("div", {});
   const readers = new Map();  // row -> its picker's read()
+  const readCredit = new Map();  // row -> its line, for credits
 
   const addRow = (line = {}) => {
     const field = (name, label, value, props = {}) => {
@@ -128,10 +131,28 @@ export function lineEditor(catalog, lines = []) {
     rows.append(row);
   };
 
-  (lines.length ? lines : [{}]).forEach(addRow);
+  const addCredit = (line = {}) => {
+    const what = el("input", { value: line.description ?? "", placeholder: "Credit for what?", ariaLabel: "Credit for", required: true, autocomplete: "off" });
+    const amount = el("input", { value: line.unit_cost ? String(line.unit_cost).replace("-", "") : "", placeholder: "Amount", ariaLabel: "Credit amount", inputMode: "decimal", required: true, pattern: "[0-9]+([.][0-9]{1,2})?", title: "An amount such as 150 or 150.00", autocomplete: "off" });
+    const taxable = el("input", { type: "checkbox", checked: line.taxable ?? true });
+    const row = el("div", { className: "line-row credit" }, el("b", {}, "Credit"), what, amount, el("label", { className: "check" }, taxable, "Tax"),
+      button("✕", () => row.remove(), "plain"));
+    row.querySelector("button").ariaLabel = "Remove credit";
+    readCredit.set(row, () => ({
+      description: what.value.trim(), quantity: "1", unit_cost: `-${amount.value.trim()}`, markup_pct: "0", taxable: taxable.checked }));
+    rows.append(row);
+  };
+  const isCredit = (line) => Number(line.unit_cost) < 0 && Number(line.quantity) === 1 && !Number(line.markup_pct);
+
+  for (const line of lines.length ? lines : [{}]) {
+    if (credits && isCredit(line)) addCredit(line);
+    else addRow(line);
+  }
   return {
-    node: el("div", { className: "lines" }, el("h3", {}, "Lines"), rows, button("Add line", () => addRow())),
+    node: el("div", { className: "lines" }, el("h3", {}, "Lines"), rows,
+      el("div", { className: "actions left" }, button("Add line", () => addRow()), credits ? button("Add credit", () => addCredit()) : null)),
     read: () => [...rows.children].map((row) => {
+      if (readCredit.has(row)) return readCredit.get(row)();
       const input = (name) => row.querySelector(`[data-name=${name}]`);
       const value = (name) => input(name).value.trim();
       const shared = { quantity: value("quantity"), taxable: input("taxable").checked };

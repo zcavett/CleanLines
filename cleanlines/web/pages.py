@@ -45,5 +45,5 @@ class PrintPage(MethodView):
 blueprint.add_url_rule("/", view_func=HomePage.as_view("home"))
 blueprint.add_url_rule("/login", view_func=LoginPage.as_view("login"))
 blueprint.add_url_rule(
-    "/print/<any(estimate, invoice, photos):kind>/<uuid:record_id>", view_func=PrintPage.as_view("print")
+    "/print/<any(estimate, invoice, photos, change_order):kind>/<uuid:record_id>", view_func=PrintPage.as_view("print")
 )

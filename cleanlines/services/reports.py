@@ -91,11 +91,11 @@ def payments_csv(year: int, invoices: list[Invoice], customers: list[Customer]) 
 
 def expenses_csv(expenses: list[Expense], jobs: list[Job]) -> str:
     names = {job.id: job.name for job in jobs}
-    rows = [["Date", "Job", "Vendor", "Description", "Category", "Amount"]]
+    rows = [["Date", "Job", "Vendor", "Description", "Category", "Amount", "Receipt"]]
     for expense in expenses:
         rows.append([
             expense.spent_on, names[expense.job_id], expense.vendor or "", expense.description, expense.category,
-            expense.amount,
+            expense.amount, "yes" if expense.receipts else "NO",
         ])
     return _to_csv(rows)
 

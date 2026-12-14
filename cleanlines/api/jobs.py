@@ -18,7 +18,7 @@ from cleanlines.schemas import (
     ActivitySchema, ExpenseSchema, JobCardSchema, JobFilterSchema, JobSchema, JobSummarySchema, JobUpdateSchema,
     NextStepSchema, TaskSchema, TaskUpdateSchema,
 )
-from cleanlines.services import jobs, photos, workflow
+from cleanlines.services import jobs, photos, receipts, workflow
 
 from .dependencies import get_database, get_storage, record_job_event
 
@@ -206,8 +206,12 @@ class JobAPI(MethodView):
             repository = JobRepository(session)
             job = repository.get(job_id)
             keys = [key for photo in job.photos for key in photos.storage_keys(photo)]
+            for expense in job.expenses:
+                for receipt in expense.receipts:
+                    keys.extend(receipts.storage_keys(receipt))
+            keys += [order.signature_key for order in job.change_orders if order.signature_key]
             repository.delete(job)
-        # Only after the commit above. If it had failed, the photos would still be needed.
+        # Only after the commit above. If it had failed, the files would still be needed.
         for key in keys:
             get_storage().delete(key)
         return "", 204
@@ -398,14 +402,18 @@ class ExpenseAPI(MethodView):
     def delete(self, job_id: UUID, expense_id: UUID):
         """
         ---
-        summary: Delete an expense
+        summary: Delete an expense and its receipts
         responses:
           204:
             description: Deleted
         """
         with get_database().session() as session:
             job = JobRepository(session).get(job_id)
-            job.expenses.remove(jobs.find_expense(job, expense_id))
+            expense = jobs.find_expense(job, expense_id)
+            keys = [key for receipt in expense.receipts for key in receipts.storage_keys(receipt)]
+            job.expenses.remove(expense)
+        for key in keys:  # after the commit, as in JobAPI.delete
+            get_storage().delete(key)
         return "", 204
 
 

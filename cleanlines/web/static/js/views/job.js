@@ -3,10 +3,12 @@
 import { act } from "../actions.js";
 import { api } from "../api.js";
 import { contactButtons } from "../contact.js";
-import { address, button, card, day, el, empty, link, mapLink, moment, money, showError, table, today, words } from "../dom.js";
+import { address, button, card, day, el, empty, link, mapLink, moment, money, showError, words } from "../dom.js";
 import { confirmAction, openForm } from "../forms.js";
 import { refresh } from "../main.js";
-import { changeOrdersCard, estimatesCard, invoicesCard } from "./documents.js";
+import { changeOrdersCard } from "./change_orders.js";
+import { estimatesCard, invoicesCard } from "./documents.js";
+import { expensesCard } from "./expenses.js";
 import { STAGES, cover, jobFields, moveJob } from "./jobs.js";
 import { photosTab } from "./photos.js";
 import { scheduleTab } from "./schedule.js";
@@ -151,6 +153,7 @@ function moneyCard(summary, more) {
     ? [el("div", { className: "contract" }, el("strong", {}, money(contract)), el("span", { className: "hint" }, `contract, ${Math.round(share)}% invoiced`)), bar]
     : el("p", { className: "hint" }, "No approved estimate yet."),
   el("dl", {},
+    Number(summary.changes_waiting) ? row("Changes waiting for a yes", summary.changes_waiting) : null,
     contract ? [row("Left to invoice", summary.left_to_invoice), row("Received, with tax", summary.collected)] : null,
     Number(summary.balance_due) ? row("Owed to you, with tax", summary.balance_due) : null,
     row("Expenses so far", summary.expenses),
@@ -165,34 +168,6 @@ async function moneyTab(body, job, customer) {
   ]);
   const context = { job, customer, estimates, changeOrders, invoices, catalog };
   body.append(estimatesCard(context), changeOrdersCard(context), invoicesCard(context), expensesCard(job));
-}
-
-function expensesCard(job) {
-  const add = () => openForm({
-    title: "Add an expense",
-    fields: [
-      { name: "description", label: "What was it?", required: true },
-      { name: "amount", label: "Amount", type: "decimal", required: true, half: true },
-      { name: "spent_on", label: "Date", type: "date", value: today(), required: true, half: true },
-      { name: "vendor", label: "Store or sub", half: true },
-      {
-        name: "category", label: "Category", half: true, value: "materials",
-        options: ["materials", "labor", "subcontractor", "equipment", "permits", "disposal", "other"].map((c) => [c, words(c)]),
-      },
-    ],
-    save: async (values) => { await api.post(`/jobs/${job.id}/expenses`, values); await refresh(); },
-  });
-  const remove = async (expense) => {
-    if (await confirmAction(`Delete ${expense.description}?`, money(expense.amount))) {
-      await act(() => api.delete(`/jobs/${job.id}/expenses/${expense.id}`), "Expense deleted");
-    }
-  };
-  return card("Expenses", button("Add expense", add), job.expenses.length
-    ? table([["Date"], ["Expense"], ["Category"], ["Amount", "num"], ["", "num"]], job.expenses.map((expense) => [
-      day(expense.spent_on),
-      [expense.description, expense.vendor ? el("div", { className: "hint" }, expense.vendor) : null],
-      words(expense.category), money(expense.amount), button("Delete", () => remove(expense), "plain")]))
-    : empty("No expenses yet. Add receipts as you go and the job's margin stays current."));
 }
 
 async function tasksTab(body, job) {

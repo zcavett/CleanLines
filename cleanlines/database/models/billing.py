@@ -14,7 +14,7 @@ from decimal import Decimal
 from enum import Enum
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, ForeignKey
+from sqlalchemy import CheckConstraint, ForeignKey, UniqueConstraint
 from sqlalchemy.ext.orderinglist import ordering_list
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -88,18 +88,46 @@ class Estimate(Base):
     )
 
 
+class ChangeOrderStatus(Enum):
+    DRAFT = "draft"
+    SENT = "sent"  # the customer has it and has not answered
+    APPROVED = "approved"
+    DECLINED = "declined"
+
+
+class ChangeReason(Enum):
+    """Why the job changed. Worth knowing: it settles who pays, and shows what to price next time."""
+    CUSTOMER_REQUEST = "customer_request"
+    HIDDEN_PROBLEM = "hidden_problem"  # found once the work started, like rot behind a wall
+    DESIGN_CHANGE = "design_change"
+    CODE_REQUIREMENT = "code_requirement"  # an inspector or the building code asks for it
+    OTHER = "other"
+
+
 class ChangeOrder(Base):
-    """Extra or changed work agreed after the estimate. Only approved ones can be billed."""
+    """Extra or changed work agreed after the estimate. Only approved ones can be billed.
+    See services/change_orders.py."""
     __tablename__ = "change_orders"
+    __table_args__ = (UniqueConstraint("job_id", "number", name="uq_change_orders_job_number"),)
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     job_id: Mapped[UUID] = mapped_column(ForeignKey("jobs.id"), index=True)
     # The invoice that billed it, or None while it is not billed yet.
     invoice_id: Mapped[UUID | None] = mapped_column(ForeignKey("invoices.id"), index=True)
-    description: Mapped[str]
+    number: Mapped[int]  # 1, 2, 3... on each job
+    description: Mapped[str]  # one line: "Replace rotted subfloor"
+    details: Mapped[str] = mapped_column(default="")  # what is included and why, printed for the customer
+    reason: Mapped[ChangeReason | None]
+    days_added: Mapped[int] = mapped_column(default=0)  # how much later the job will finish
     created: Mapped[date]
-    approved: Mapped[bool] = mapped_column(default=False)
+
+    status: Mapped[ChangeOrderStatus] = mapped_column(default=ChangeOrderStatus.DRAFT)
+    answer_by: Mapped[date | None]  # when we need the customer's answer to stay on schedule
+    sent_on: Mapped[date | None]
     approved_on: Mapped[date | None]
+    approved_by: Mapped[str | None]  # who said yes and how: "Pat Smith, by text"
+    new_finish: Mapped[date | None]  # the job's finish date this moved it to, if it did
+    signature_key: Mapped[str | None]  # a PNG in file storage, if they signed on the screen
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
     line_items: Mapped[list[LineItem]] = relationship(

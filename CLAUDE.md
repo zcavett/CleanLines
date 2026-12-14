@@ -84,6 +84,13 @@ waiting. New stages or rules belong there, not in JavaScript. Change a status on
 - `web/static/js/timeline.js` draws the swimlanes, for both the Schedule page and a job's Schedule tab. Text never
   leaves its bar: the days get as wide as the text needs and the chart scrolls sideways.
 
+## Photos and receipts
+
+- `Photo` is what the customer may see (gallery, printed report). `Receipt` belongs to an `Expense` and is private:
+  never show one, or count it as a photo, on anything the customer sees.
+- Save files before the row and delete them after the commit, so a row never points at a missing file.
+- A receipt may be a PDF, which has no `thumb` or `display` copy.
+
 ## Adding an endpoint
 
 1. Model change: edit `database/models/`, then `alembic revision --autogenerate -m "..."`, read the result, and

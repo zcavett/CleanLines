@@ -5,11 +5,11 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal as D
 
 from cleanlines.database.models import (
-    CatalogItem, ChangeOrder, Estimate, EstimateStatus, Expense, ItemKind, Job, JobStatus,
+    CatalogItem, ChangeOrder, ChangeOrderStatus, Estimate, EstimateStatus, Expense, ItemKind, Job, JobStatus,
     LineItem, Payment, PaymentMethod, Subcontractor, Task, WorkPackage, WorkStatus,
 )
 from cleanlines.errors import Conflict, UnreadableImage
-from cleanlines.services import accounts, billing, jobs, people, photos, pricing, reports, schedule, workflow
+from cleanlines.services import accounts, billing, change_orders, jobs, people, photos, pricing, reports, schedule, workflow
 from cleanlines.services.billing import InvoiceState
 from cleanlines.storage import LocalStorage
 from tests.pictures import make_picture
@@ -27,7 +27,9 @@ def approved_estimate() -> Estimate:
 
 def trim(approved: bool = True) -> ChangeOrder:
     line = LineItem(description="Trim", quantity=D("1"), unit_cost=D("100"), markup_pct=D("0"), taxable=True)
-    return ChangeOrder(id=9, description="Extra trim", created=date(2026, 3, 5), approved=approved, line_items=[line])
+    status = ChangeOrderStatus.APPROVED if approved else ChangeOrderStatus.DRAFT
+    return ChangeOrder(id=9, number=1, description="Extra trim", created=date(2026, 3, 5), status=status, days_added=0,
+                       approved_on=date(2026, 3, 6) if approved else None, line_items=[line])
 
 
 def payment(amount: str | None, paid_on: date = date(2026, 4, 1)) -> Payment:
@@ -304,6 +306,76 @@ class PhotosTest(unittest.TestCase):
         for data in (b"", b"<script>alert(1)</script>", whole[: len(whole) // 2], make_picture(format="GIF")):
             with self.assertRaises(UnreadableImage):
                 photos.process_photo(data)
+
+
+class ChangeOrderTest(unittest.TestCase):
+    def setUp(self):
+        self.job = Job(id=1, name="Bath", customer_id=1, status=JobStatus.IN_PROGRESS, start_on=date(2026, 3, 1),
+                       end_on=date(2026, 3, 20))
+        self.today = date(2026, 3, 10)
+
+    def written(self, days_added=0, unit_cost="100") -> ChangeOrder:
+        order = trim(approved=False)
+        order.days_added = days_added
+        order.line_items[0].unit_cost = D(unit_cost)
+        change_orders.add(self.job, order)
+        return order
+
+    def test_numbers_count_up_on_each_job(self):
+        self.assertEqual([self.written().number, self.written().number], [1, 2])
+
+    def test_approving_moves_the_finish_and_reopening_moves_it_back(self):
+        order = self.written(days_added=3)
+        change_orders.approve(self.job, order, "Pat, by text", self.today)
+        self.assertEqual((self.job.end_on, order.new_finish), (date(2026, 3, 23), date(2026, 3, 23)))
+        for refused in (lambda: change_orders.update(order, trim(False)), lambda: change_orders.decline(order),
+                        lambda: change_orders.remove(self.job, order),
+                        lambda: change_orders.approve(self.job, order, "Pat", self.today)):
+            with self.assertRaises(Conflict):
+                refused()
+        change_orders.reopen(self.job, order)
+        self.assertEqual((self.job.end_on, order.status, order.approved_by), (date(2026, 3, 20), ChangeOrderStatus.DRAFT, None))
+
+    def test_editing_after_sending_makes_it_a_draft_again(self):
+        order = self.written()
+        change_orders.send(order, self.today)
+        with self.assertRaises(Conflict):  # the customer has seen it
+            change_orders.remove(self.job, order)
+        new = trim(False)
+        new.description, new.details = "Extra trim and paint", ""
+        change_orders.update(order, new)
+        self.assertEqual((order.status, order.sent_on, order.number, len(order.line_items)), (ChangeOrderStatus.DRAFT, None, 1, 1))
+
+    def test_contract_change_shows_the_running_total(self):
+        estimate = approved_estimate()  # 600.00, 8% tax
+        first, second, third = self.written(), self.written(days_added=2, unit_cost="-40"), self.written()
+        change_orders.approve(self.job, first, "Pat", self.today)
+        change_orders.approve(self.job, second, "Pat", self.today)
+        change = change_orders.contract_change(self.job, second, [estimate])
+        self.assertEqual((change.original_contract, change.earlier_changes, change.this_change, change.new_contract),
+                         (D("600"), D("100"), D("-40"), D("660")))
+        self.assertEqual(change.this_change_with_tax, D("-43.20"))
+        self.assertEqual((change.finish_before, change.finish_after), (date(2026, 3, 20), date(2026, 3, 22)))
+        self.assertEqual(change_orders.contract_change(self.job, third, [estimate]).new_contract, D("760"))
+        # Printing the first one later must still show what was agreed then.
+        self.assertEqual(change_orders.contract_change(self.job, first, [estimate]).new_contract, D("700"))
+
+    def test_a_credit_cannot_make_a_bill_negative(self):
+        credit = self.written(unit_cost="-40")
+        change_orders.approve(self.job, credit, "Pat", self.today)
+        with self.assertRaises(Conflict):
+            billing.create_invoice_from_change_orders(self.job, [credit], D("8"), self.today)
+        invoice = billing.create_invoice_from_estimate(approved_estimate(), self.today, change_orders=[credit])
+        self.assertEqual(pricing.subtotal(invoice), D("560"))
+
+    def test_next_step_chases_an_answer(self):
+        order = self.written()
+        step = lambda: workflow.next_step(self.job, [], [], self.today)
+        self.assertEqual((step().text, step().urgency), ("Send change order #1", workflow.Urgency.TO_DO))
+        change_orders.send(order, self.today)
+        order.answer_by = self.today - timedelta(days=1)
+        self.assertEqual((step().text, step().urgency), ("No answer on change order #1", workflow.Urgency.LATE))
+        self.assertEqual(jobs.summarize(self.job, [], []).changes_waiting, D("100"))
 
 
 class LocalStorageTest(unittest.TestCase):

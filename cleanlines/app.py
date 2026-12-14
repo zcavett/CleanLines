@@ -15,7 +15,7 @@ from flask import Flask
 
 from cleanlines.api import (
     catalog, change_orders, customers, dashboard, docs, estimates, invoices, jobs, people, photos,
-    reports, schedule, session, subcontractors, work_packages,
+    receipts, reports, schedule, session, subcontractors, work_packages,
 )
 from cleanlines.api.errors import register_error_handlers
 from cleanlines.commands import register_commands
@@ -82,6 +82,7 @@ def register_blueprints(app: Flask) -> None:
     app.register_blueprint(jobs.blueprint, url_prefix="/api/jobs")
     app.register_blueprint(people.blueprint, url_prefix="/api/people")
     app.register_blueprint(photos.blueprint, url_prefix="/api/jobs")  # /api/jobs/<id>/photos
+    app.register_blueprint(receipts.blueprint, url_prefix="/api/jobs")  # /api/jobs/<id>/expenses/<id>/receipts
     app.register_blueprint(change_orders.blueprint, url_prefix="/api/jobs")  # /api/jobs/<id>/change-orders
     app.register_blueprint(work_packages.blueprint, url_prefix="/api/jobs")  # /api/jobs/<id>/work-packages
     app.register_blueprint(subcontractors.blueprint, url_prefix="/api/subcontractors")

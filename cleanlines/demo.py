@@ -12,14 +12,14 @@ from PIL import Image, ImageColor, ImageDraw
 from sqlalchemy.orm import Session
 
 from cleanlines.database.models import (
-    CatalogItem, ChangeOrder, ContactMethod, Customer, Estimate, Expense, ItemKind, Job, JobStatus, LineItem, Payment, PaymentMethod,
+    CatalogItem, ChangeOrder, ChangeReason, ContactMethod, Customer, Estimate, Expense, ItemKind, Job, JobStatus, LineItem, Payment, PaymentMethod,
     PhotoPhase, Subcontractor, Task, WorkPackage, WorkStatus, utc_now,
 )
 from cleanlines.database.repositories import (
     CatalogRepository, CustomerRepository, EstimateRepository, InvoiceRepository, JobRepository, SubcontractorRepository,
     UserRepository,
 )
-from cleanlines.services import accounts, billing, jobs, photos, schedule
+from cleanlines.services import accounts, billing, change_orders, jobs, photos, receipts, schedule
 from cleanlines.storage import Storage
 
 DEMO_EMAIL = "demo@example.com"
@@ -74,11 +74,22 @@ def add_demo_data(session: Session, storage: Storage) -> None:
     billing.record_payment(deposit, Payment(
         paid_on=today - timedelta(days=18), amount=None, method=PaymentMethod.CHECK, reference="1042"))
     jobs.record_event(bath, f"Deposit received on invoice #{deposit.number}", AUTHOR)
-    rot = ChangeOrder(description="Replace rotted subfloor", created=today - timedelta(days=6), line_items=[
+    rot = ChangeOrder(
+        description="Replace rotted subfloor", reason=ChangeReason.HIDDEN_PROBLEM, created=today - timedelta(days=6),
+        details="The floor under the tub was rotted through. Cut it out and put in new plywood.", line_items=[
         LineItem(description="Subfloor repair", quantity=Decimal("1"), unit_cost=Decimal("420"),
                  markup_pct=Decimal("35"), taxable=True)])
-    bath.change_orders.append(rot)
-    billing.approve_change_order(rot, today - timedelta(days=5))
+    change_orders.add(bath, rot)
+    change_orders.send(rot, today - timedelta(days=6))
+    change_orders.approve(bath, rot, "Pat Alvarez, by text", today - timedelta(days=5))
+    heated_floor = ChangeOrder(
+        description="Heated floor", reason=ChangeReason.CUSTOMER_REQUEST, created=today - timedelta(days=1),
+        details="Heating mat under the new tile, with a thermostat by the door.", days_added=1,
+        answer_by=today + timedelta(days=2), line_items=[
+            LineItem(description="Heating mat and thermostat", quantity=Decimal("1"), unit_cost=Decimal("540"),
+                     markup_pct=Decimal("30"), taxable=True)])
+    change_orders.add(bath, heated_floor)
+    change_orders.send(heated_floor, today - timedelta(days=1))
     jobs.add_note(bath, "Found rot under the tub. Sent photos, Pat is OK with the extra cost.", AUTHOR)
     jobs.assign_task(bath, Task(title="Waterproof the shower walls", assignee="Sam", due_on=today,
                                 instructions="Two coats, let the first one dry overnight"))
@@ -86,8 +97,10 @@ def add_demo_data(session: Session, storage: Storage) -> None:
     jobs.assign_task(bath, Task(title="Demolition", assignee="Sam", done=True))
     jobs.add_expense(bath, Expense(spent_on=today - timedelta(days=11), description="Dumpster", vendor="Hill Country Waste",
                                    amount=Decimal("385"), category="disposal"))
-    jobs.add_expense(bath, Expense(spent_on=today - timedelta(days=9), description="Tile and thinset",
-                                   vendor="Floor & Decor", amount=Decimal("712.40")))
+    tile_bill = jobs.add_expense(bath, Expense(spent_on=today - timedelta(days=9), description="Tile and thinset",
+                                               vendor="Floor & Decor", amount=Decimal("712.40")))
+    session.flush()  # fills in tile_bill.job_id, which the receipt's storage keys need
+    _add_receipt(tile_bill, storage)
     pictures = [
         (PhotoPhase.BEFORE, "Original tub and tile", 12, "#c9b99b", "#8a7a66"),
         (PhotoPhase.DURING, "Demo done", 10, "#a99a88", "#6b5a48"),
@@ -202,6 +215,23 @@ def _add_work(session: Session, today: date, bath: Job, kitchen: Job, drywall: J
 
 def _item(name: str, kind: ItemKind, unit: str, cost: str, markup: str) -> CatalogItem:
     return CatalogItem(name=name, kind=kind, unit=unit, cost=Decimal(cost), markup_pct=Decimal(markup))
+
+
+def _add_receipt(expense: Expense, storage: Storage) -> None:
+    """A stand-in receipt, plainly marked as an example."""
+    image = Image.new("RGB", (700, 1000), "#fbfaf5")
+    draw = ImageDraw.Draw(image)
+    lines = ["EXAMPLE RECEIPT", "not a real purchase", "", expense.description, f"Total  ${expense.amount}"]
+    for number, line in enumerate(lines):
+        draw.text((60, 80 + number * 90), line, fill="#333333", font_size=44)
+    output = BytesIO()
+    image.save(output, "JPEG")
+    processed = receipts.process_receipt(output.getvalue())
+    receipt = receipts.build_receipt(expense, processed, "receipt.jpg", AUTHOR)
+    storage.save(receipt.original_key, processed.original)
+    storage.save(receipt.display_key, processed.display)
+    storage.save(receipt.thumb_key, processed.thumb)
+    expense.receipts.append(receipt)
 
 
 def _add_picture(

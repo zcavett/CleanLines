@@ -60,8 +60,13 @@ def subtotal(document: Document) -> Decimal:
     return _add_up(document, line_price)
 
 
+def tax_at(document: Document, tax_rate_pct: Decimal) -> Decimal:
+    """For a change order, which has no tax rate of its own: it is billed at its invoice's rate."""
+    return to_money(_add_up(document, line_price, taxable_only=True) * tax_rate_pct / 100)
+
+
 def sales_tax(document: Estimate | Invoice) -> Decimal:
-    return to_money(_add_up(document, line_price, taxable_only=True) * document.tax_rate_pct / 100)
+    return tax_at(document, document.tax_rate_pct)
 
 
 def total(document: Estimate | Invoice) -> Decimal:

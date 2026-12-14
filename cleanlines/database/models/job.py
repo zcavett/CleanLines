@@ -43,6 +43,29 @@ class Task(Base):
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
 
+class Receipt(Base):
+    """Proof of an expense: a photo of the paper receipt, or a PDF. Like Photo, this row holds
+    storage keys and the file itself is in file storage."""
+    __tablename__ = "receipts"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    expense_id: Mapped[UUID] = mapped_column(ForeignKey("expenses.id"), index=True)
+
+    original_key: Mapped[str]
+    # The smaller JPEGs for the screen. A PDF has none.
+    display_key: Mapped[str | None]
+    thumb_key: Mapped[str | None]
+
+    original_filename: Mapped[str]
+    content_type: Mapped[str]  # of the original, e.g. "application/pdf"
+    size_bytes: Mapped[int]
+    sha256: Mapped[str]  # fingerprint, see Photo.sha256
+    uploaded_by: Mapped[str]
+    uploaded_at: Mapped[datetime] = mapped_column(default=utc_now)
+
+    expense: Mapped[Expense] = relationship(back_populates="receipts")
+
+
 class Expense(Base):
     __tablename__ = "expenses"
 
@@ -57,6 +80,12 @@ class Expense(Base):
     work_package_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("work_packages.id", name="fk_expenses_work_package_id"), index=True)
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
+
+    # back_populates links the two sides: adding to this list also sets receipt.expense.
+    # lazy="selectin": loading many expenses fetches all their receipts in one more query, not one
+    # query per expense. Every screen that shows expenses shows their receipts too.
+    receipts: Mapped[list[Receipt]] = relationship(
+        back_populates="expense", cascade="all, delete-orphan", order_by=Receipt.uploaded_at, lazy="selectin")
 
 
 class WorkStatus(Enum):

@@ -10,6 +10,7 @@ from cleanlines.services.workflow import JobCard, Urgency
 
 from .fields import Money, RequiredText, UtcDateTime
 from .photo import photo_url
+from .receipt import ReceiptSchema
 
 
 class TaskSchema(Schema):
@@ -47,6 +48,7 @@ class ExpenseSchema(Schema):
     amount = Money(required=True, metadata={"example": "150.00", "description": "Negative for a return"})
     category = fields.String(load_default="materials")
     work_package_id = fields.UUID(dump_only=True, metadata={"description": "Set on payments to subcontractors"})
+    receipts = fields.List(fields.Nested(ReceiptSchema), dump_only=True)
 
     @post_load
     def make_expense(self, data: dict, **kwargs) -> Expense:
@@ -148,6 +150,7 @@ class JobCardSchema(Schema):
 class JobSummarySchema(Schema):
     """Response only: the money side of a job. See JobSummary in services/jobs.py."""
     contract = Money(metadata={"description": "Approved estimates and change orders, before sales tax"})
+    changes_waiting = Money(metadata={"description": "Change orders without an answer yet, not in the contract"})
     expected_cost = Money()
     invoiced = Money(metadata={"description": "Before sales tax"})
     left_to_invoice = Money()

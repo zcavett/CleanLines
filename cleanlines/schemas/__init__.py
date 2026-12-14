@@ -27,7 +27,8 @@ instead of being silently dropped.
 Schemas never touch the database. A loaded model is unsaved until a repository adds it.
 """
 from .billing import (
-    Approval, ApprovalSchema, ChangeOrderInvoiceRequest, ChangeOrderInvoiceRequestSchema, ChangeOrderSchema,
+    Approval, ApprovalSchema, ChangeOrderApproval, ChangeOrderApprovalSchema, ChangeOrderInvoiceRequest,
+    ChangeOrderInvoiceRequestSchema, ChangeOrderSchema, ContractChangeSchema,
     EstimateFilter, EstimateFilterSchema, EstimateSchema, InvoiceFilter, InvoiceFilterSchema, InvoiceRequest,
     InvoiceRequestSchema, InvoiceSchema, LineItemSchema, PaymentSchema,
 )
@@ -39,6 +40,7 @@ from .job import (
 )
 from .people import PersonSchema
 from .photo import PhotoFilter, PhotoFilterSchema, PhotoSchema, PhotoUpdateSchema, PhotoUpload, PhotoUploadSchema
+from .receipt import ReceiptSchema, ReceiptUpload, ReceiptUploadSchema
 from .report import DashboardFilter, DashboardFilterSchema, DashboardSchema, YearEndSummarySchema
 from .session import Credentials, CredentialsSchema, UserSchema
 from .work import (
@@ -47,13 +49,15 @@ from .work import (
 )
 
 __all__ = [
-    "ActivitySchema", "Approval", "ApprovalSchema", "CatalogItemSchema", "ChangeOrderInvoiceRequest",
-    "ChangeOrderInvoiceRequestSchema", "ChangeOrderSchema", "Credentials", "CredentialsSchema", "CustomerFilter",
+    "ActivitySchema", "Approval", "ApprovalSchema", "CatalogItemSchema", "ChangeOrderApproval",
+    "ChangeOrderApprovalSchema", "ChangeOrderInvoiceRequest",
+    "ChangeOrderInvoiceRequestSchema", "ChangeOrderSchema", "ContractChangeSchema", "Credentials", "CredentialsSchema", "CustomerFilter",
     "CustomerFilterSchema", "CustomerSchema", "DashboardFilter", "DashboardFilterSchema", "DashboardSchema", "EstimateFilter", "EstimateFilterSchema",
     "EstimateSchema", "ExpenseSchema", "InvoiceFilter", "InvoiceFilterSchema", "InvoiceRequest",
     "InvoiceRequestSchema", "InvoiceSchema", "JobCardSchema", "JobFilter", "JobFilterSchema", "JobSchema", "JobSummarySchema",
     "JobUpdateSchema", "LineItemSchema", "NextStepSchema", "Note", "PaymentSchema", "PersonSchema", "PhotoFilter", "PhotoFilterSchema", "PhotoSchema",
-    "PhotoUpdateSchema", "PhotoUpload", "PhotoUploadSchema", "ScheduledWorkSchema", "ScheduleFilter",
+    "PhotoUpdateSchema", "PhotoUpload", "PhotoUploadSchema", "ReceiptSchema", "ReceiptUpload",
+    "ReceiptUploadSchema", "ScheduledWorkSchema", "ScheduleFilter",
     "ScheduleFilterSchema", "SubcontractorFilter", "SubcontractorFilterSchema", "SubcontractorPaymentSchema",
     "SubcontractorSchema", "TaskSchema", "TaskUpdateSchema", "UserSchema", "WorkPackageSchema",
     "WorkPackageUpdateSchema", "YearEndSummarySchema",

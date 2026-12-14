@@ -5,7 +5,9 @@ from datetime import date
 from decimal import Decimal
 from enum import Enum
 
-from cleanlines.database.models import Estimate, EstimateStatus, Invoice, InvoiceStatus, Job, JobStatus, Photo, utc_now
+from cleanlines.database.models import (
+    ChangeOrderStatus, Estimate, EstimateStatus, Invoice, InvoiceStatus, Job, JobStatus, Photo, utc_now,
+)
 
 from . import billing, jobs, pricing, schedule
 
@@ -54,6 +56,10 @@ def next_step(job: Job, estimates: list[Estimate], invoices: list[Invoice], toda
 
     if job.status in (JobStatus.LEAD, JobStatus.ESTIMATING):
         return _next_step_before_approval(estimates, today)
+    if job.status != JobStatus.CLOSED:
+        step = _next_step_for_change_orders(job, today)
+        if step is not None:
+            return step
     if job.status in (JobStatus.APPROVED, JobStatus.IN_PROGRESS):
         step = _next_step_for_subs(job, today)
         if step is not None:
@@ -72,6 +78,9 @@ def next_step(job: Job, estimates: list[Estimate], invoices: list[Invoice], toda
             return NextStep(f"Invoice the last {_dollars(summary.left_to_invoice)}", Urgency.TO_DO, "money")
         if summary.balance_due > 0:
             return NextStep(f"Waiting for {_dollars(summary.balance_due)}", Urgency.WAITING, "money")
+        for change_order in job.change_orders:
+            if change_order.status == ChangeOrderStatus.SENT:
+                return NextStep(f"Waiting on change order #{change_order.number}", Urgency.WAITING, "money")
         return NextStep("Paid up. Close the job", Urgency.TO_DO, "overview")
     return None  # closed, and nothing is owed
 
@@ -88,6 +97,18 @@ def _next_step_before_approval(estimates: list[Estimate], today: date) -> NextSt
     if latest.valid_until is not None and latest.valid_until < today:
         return NextStep("Estimate expired. Follow up", Urgency.LATE, "money")
     return NextStep("Waiting for an answer", Urgency.WAITING, "money")
+
+
+def _next_step_for_change_orders(job: Job, today: date) -> NextStep | None:
+    """Extra work without a yes is work that may never be paid for, so it comes before the rest."""
+    for change_order in job.change_orders:
+        if (change_order.status == ChangeOrderStatus.SENT and change_order.answer_by is not None
+                and change_order.answer_by < today):
+            return NextStep(f"No answer on change order #{change_order.number}", Urgency.LATE, "money")
+    for change_order in job.change_orders:
+        if change_order.status == ChangeOrderStatus.DRAFT:
+            return NextStep(f"Send change order #{change_order.number}", Urgency.TO_DO, "money")
+    return None
 
 
 def _next_step_for_subs(job: Job, today: date) -> NextStep | None:
