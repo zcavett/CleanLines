@@ -18,6 +18,8 @@ A proof of concept written to be read: each layer has one job, and the comments 
 - **Customers:** contact details, and whether they prefer a call, a text or an email. Subcontractors have this too.
 - **Year-end:** income, sales tax and costs, with CSV exports.
 
+What is planned next is in [TODO.md](TODO.md).
+
 ## Run it
 
 There are two ways. Use **Python** to change the code: the server reloads when you save a file.
