@@ -82,7 +82,7 @@ def add_demo_data(session: Session, storage: Storage) -> None:
     jobs.add_note(bath, "Found rot under the tub. Sent photos, Pat is OK with the extra cost.", AUTHOR)
     jobs.assign_task(bath, Task(title="Waterproof the shower walls", assignee="Sam", due_on=today,
                                 instructions="Two coats, let the first one dry overnight"))
-    jobs.assign_task(bath, Task(title="Pick up vanity", assignee=None, due_on=today + timedelta(days=3)))
+    jobs.assign_task(bath, Task(title="Pick up vanity", assignee=AUTHOR, due_on=today + timedelta(days=3)))
     jobs.assign_task(bath, Task(title="Demolition", assignee="Sam", done=True))
     jobs.add_expense(bath, Expense(spent_on=today - timedelta(days=11), description="Dumpster", vendor="Hill Country Waste",
                                    amount=Decimal("385"), category="disposal"))

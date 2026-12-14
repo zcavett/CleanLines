@@ -15,6 +15,9 @@ class UserRepository:
         self.session.flush()
         return user
 
+    def list(self) -> list[User]:
+        return list(self.session.scalars(select(User).order_by(User.name)))
+
     # These two return None instead of raising NotFound: "no such user" is an ordinary answer
     # while logging in, not an error.
     def find(self, user_id: UUID) -> User | None:

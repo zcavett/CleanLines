@@ -197,9 +197,11 @@ function expensesCard(job) {
 
 async function tasksTab(body, job) {
   const url = `/jobs/${job.id}/tasks`;
+  const people = await api.get("/people");
   const fields = (task = {}) => [
     { name: "title", label: "Task", required: true, value: task.title },
-    { name: "assignee", label: "Who", half: true, value: task.assignee },
+    { name: "assignee", label: "Who", half: true, value: task.assignee, placeholder: "Type a name",
+      suggestions: people.map(({ name, is_you }) => ({ id: name, label: name, detail: is_you ? "You" : "" })) },
     { name: "due_on", label: "Due", type: "date", half: true, value: task.due_on },
     { name: "instructions", label: "Instructions", type: "textarea", value: task.instructions },
   ];

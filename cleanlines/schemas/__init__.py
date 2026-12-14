@@ -37,8 +37,9 @@ from .job import (
     ActivitySchema, ExpenseSchema, JobFilter, JobCardSchema, JobFilterSchema, JobSchema, JobSummarySchema, JobUpdateSchema,
     NextStepSchema, Note, TaskSchema, TaskUpdateSchema,
 )
+from .people import PersonSchema
 from .photo import PhotoFilter, PhotoFilterSchema, PhotoSchema, PhotoUpdateSchema, PhotoUpload, PhotoUploadSchema
-from .report import DashboardSchema, YearEndSummarySchema
+from .report import DashboardFilter, DashboardFilterSchema, DashboardSchema, YearEndSummarySchema
 from .session import Credentials, CredentialsSchema, UserSchema
 from .work import (
     ScheduledWorkSchema, ScheduleFilter, ScheduleFilterSchema, SubcontractorFilter, SubcontractorFilterSchema,
@@ -48,10 +49,10 @@ from .work import (
 __all__ = [
     "ActivitySchema", "Approval", "ApprovalSchema", "CatalogItemSchema", "ChangeOrderInvoiceRequest",
     "ChangeOrderInvoiceRequestSchema", "ChangeOrderSchema", "Credentials", "CredentialsSchema", "CustomerFilter",
-    "CustomerFilterSchema", "CustomerSchema", "DashboardSchema", "EstimateFilter", "EstimateFilterSchema",
+    "CustomerFilterSchema", "CustomerSchema", "DashboardFilter", "DashboardFilterSchema", "DashboardSchema", "EstimateFilter", "EstimateFilterSchema",
     "EstimateSchema", "ExpenseSchema", "InvoiceFilter", "InvoiceFilterSchema", "InvoiceRequest",
     "InvoiceRequestSchema", "InvoiceSchema", "JobCardSchema", "JobFilter", "JobFilterSchema", "JobSchema", "JobSummarySchema",
-    "JobUpdateSchema", "LineItemSchema", "NextStepSchema", "Note", "PaymentSchema", "PhotoFilter", "PhotoFilterSchema", "PhotoSchema",
+    "JobUpdateSchema", "LineItemSchema", "NextStepSchema", "Note", "PaymentSchema", "PersonSchema", "PhotoFilter", "PhotoFilterSchema", "PhotoSchema",
     "PhotoUpdateSchema", "PhotoUpload", "PhotoUploadSchema", "ScheduledWorkSchema", "ScheduleFilter",
     "ScheduleFilterSchema", "SubcontractorFilter", "SubcontractorFilterSchema", "SubcontractorPaymentSchema",
     "SubcontractorSchema", "TaskSchema", "TaskUpdateSchema", "UserSchema", "WorkPackageSchema",

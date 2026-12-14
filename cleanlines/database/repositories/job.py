@@ -105,8 +105,15 @@ class JobRepository:
         )
         return list(self.session.scalars(query))
 
-    def list_open_tasks(self, limit: int) -> list[Task]:
-        """Unfinished tasks on live jobs, soonest due first and undated ones last."""
+    def list_assignees(self) -> list[str]:
+        """Every name ever put on a task, once each."""
+        return list(self.session.scalars(select(Task.assignee).where(Task.assignee.is_not(None)).distinct()))
+
+    def list_open_tasks(self, limit: int, assignee: str | None = None) -> list[Task]:
+        """Unfinished tasks on live jobs, soonest due first and undated ones last.
+
+        assignee: only this person's. Names are typed by hand, so capitals do not matter.
+        """
         query = (
             select(Task)
             .join(Job, Job.id == Task.job_id)
@@ -114,6 +121,8 @@ class JobRepository:
             .order_by(Task.due_on.is_(None), Task.due_on, Task.created_at)
             .limit(limit)
         )
+        if assignee is not None:
+            query = query.where(func.lower(Task.assignee) == func.lower(assignee))
         return list(self.session.scalars(query))
 
     def list_recent_photos(self, limit: int) -> list[Photo]:

@@ -18,7 +18,7 @@ blueprint = Blueprint("docs", __name__)
 # Blueprints whose routes are documented. Matches the API blueprints registered in app.py.
 DOCUMENTED_BLUEPRINTS = (
     "session", "dashboard", "customers", "catalog", "jobs", "photos", "change_orders", "estimates", "invoices",
-    "reports", "schedule", "subcontractors", "work_packages",
+    "people", "reports", "schedule", "subcontractors", "work_packages",
 )
 
 

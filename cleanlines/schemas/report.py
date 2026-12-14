@@ -1,4 +1,6 @@
-from marshmallow import Schema, fields
+from dataclasses import dataclass
+
+from marshmallow import Schema, fields, post_load
 
 from .billing import InvoiceSchema
 from .fields import Money
@@ -12,6 +14,20 @@ class YearEndSummarySchema(Schema):
     sales_tax_collected = Money()
     expenses = Money()
     net = Money(metadata={"description": "Revenue minus expenses"})
+
+
+@dataclass
+class DashboardFilter:
+    my_tasks: bool
+
+
+class DashboardFilterSchema(Schema):
+    """Query string for GET /dashboard, e.g. ?my_tasks=true"""
+    my_tasks = fields.Boolean(load_default=False, metadata={"description": "Only tasks with your name on them"})
+
+    @post_load
+    def make_filter(self, data: dict, **kwargs) -> DashboardFilter:
+        return DashboardFilter(**data)
 
 
 class DashboardSchema(Schema):

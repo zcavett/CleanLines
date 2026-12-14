@@ -14,7 +14,7 @@ import secrets
 from flask import Flask
 
 from cleanlines.api import (
-    catalog, change_orders, customers, dashboard, docs, estimates, invoices, jobs, photos,
+    catalog, change_orders, customers, dashboard, docs, estimates, invoices, jobs, people, photos,
     reports, schedule, session, subcontractors, work_packages,
 )
 from cleanlines.api.errors import register_error_handlers
@@ -80,6 +80,7 @@ def register_blueprints(app: Flask) -> None:
     app.register_blueprint(customers.blueprint, url_prefix="/api/customers")
     app.register_blueprint(catalog.blueprint, url_prefix="/api/catalog")
     app.register_blueprint(jobs.blueprint, url_prefix="/api/jobs")
+    app.register_blueprint(people.blueprint, url_prefix="/api/people")
     app.register_blueprint(photos.blueprint, url_prefix="/api/jobs")  # /api/jobs/<id>/photos
     app.register_blueprint(change_orders.blueprint, url_prefix="/api/jobs")  # /api/jobs/<id>/change-orders
     app.register_blueprint(work_packages.blueprint, url_prefix="/api/jobs")  # /api/jobs/<id>/work-packages

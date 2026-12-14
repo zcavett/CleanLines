@@ -9,7 +9,7 @@ from cleanlines.database.models import (
     LineItem, Payment, PaymentMethod, Subcontractor, Task, WorkPackage, WorkStatus,
 )
 from cleanlines.errors import Conflict, UnreadableImage
-from cleanlines.services import accounts, billing, jobs, photos, pricing, reports, schedule, workflow
+from cleanlines.services import accounts, billing, jobs, people, photos, pricing, reports, schedule, workflow
 from cleanlines.services.billing import InvoiceState
 from cleanlines.storage import LocalStorage
 from tests.pictures import make_picture
@@ -32,6 +32,13 @@ def trim(approved: bool = True) -> ChangeOrder:
 
 def payment(amount: str | None, paid_on: date = date(2026, 4, 1)) -> Payment:
     return Payment(amount=None if amount is None else D(amount), paid_on=paid_on, method=PaymentMethod.CHECK)
+
+
+class PeopleTest(unittest.TestCase):
+    def test_you_come_first_and_nobody_is_listed_twice(self):
+        found = people.list_people("Zach", ["Ana", "Zach"], ["zach", "Sam", "ana", "", "Bo"])
+        self.assertEqual([person.name for person in found], ["Zach", "Ana", "Bo", "Sam"])
+        self.assertEqual([person.is_you for person in found], [True, False, False, False])
 
 
 class PricingTest(unittest.TestCase):

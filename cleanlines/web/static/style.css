@@ -269,7 +269,8 @@ dialog.wide { width: min(860px, calc(100vw - 24px)); }
 dialog::backdrop { background: rgb(20 25 30 / 55%); }
 dialog h2 { font-size: 1.2rem; margin-bottom: 8px; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
-.fields label { grid-column: 1 / -1; } .fields label.half { grid-column: auto; }
+.fields label, .fields .picker { grid-column: 1 / -1; } .fields label.half, .fields .picker.half { grid-column: auto; }
+.fields .picker { margin-top: 0; }
 .form-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .form-error { color: var(--red); background: #fbe5e3; border-radius: 6px; padding: 8px 12px; margin: 14px 0 0; white-space: pre-line; }
 .picker { position: relative; margin-top: 12px; }

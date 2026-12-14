@@ -27,10 +27,24 @@ function buildInput(field) {
   return el("input", { name, type, required, placeholder, value: value ?? "" });
 }
 
+function buildField(field) {
+  const className = field.half ? "half" : "";
+  if (field.suggestions) {
+    const { node } = picker({
+      name: field.name, label: field.label, items: field.suggestions, text: field.value ?? "",
+      placeholder: field.placeholder, freeText: true, required: field.required ?? false,
+    });
+    if (className) node.classList.add(className);
+    return node;
+  }
+  return el("label", { className }, field.label, buildInput(field), field.hint ? el("small", {}, field.hint) : null);
+}
+
 // Show a form and call save(values) when it is submitted. If the API refuses, the message
 // appears in the form and nothing typed is lost.
 //
 // fields: [{ name, label, type, options, value, required, half }]. Empty ones become null.
+//         suggestions: [{ id, label, detail }] makes it a text box that offers these while typing.
 // before: something to show above the fields, such as a picker.
 // extra: anything else to show under the fields, such as the line editor.
 export function openForm({ title, intro, before, fields, extra, submit = "Save", save, wide = false }) {
@@ -40,9 +54,7 @@ export function openForm({ title, intro, before, fields, extra, submit = "Save",
     el("h2", {}, title),
     intro ? el("p", { className: "hint" }, intro) : null,
     before,
-    el("div", { className: "fields" }, fields.map((field) =>
-      el("label", { className: field.half ? "half" : "" }, field.label, buildInput(field),
-        field.hint ? el("small", {}, field.hint) : null))),
+    el("div", { className: "fields" }, fields.map(buildField)),
     extra,
     error,
     el("div", { className: "form-buttons" }, button("Cancel", () => dialog.close()), submitButton));

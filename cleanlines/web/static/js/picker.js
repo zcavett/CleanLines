@@ -12,11 +12,14 @@ let nextId = 1;
 // newLabel:  (text) => "Add ...". Adds a last choice for something that is not listed yet. text is
 //            what was typed so far, perhaps nothing. Optional.
 // freeText:  true if typing without picking anything is fine too.
+// required:  false if the box may be left empty. Only makes sense together with freeText.
+// name:      the input's name, for reading it as part of a form. Optional.
 // onChange:  called with the result of read() after every change.
 //
 // Returns { node, read }. read() gives { id, text, isNew }; id is null unless an item is chosen.
 export function picker({
-  label, items, value = null, text = "", placeholder = "", newLabel = null, freeText = false, onChange = () => {},
+  label, items, value = null, text = "", placeholder = "", newLabel = null, freeText = false,
+  required = true, name = "", onChange = () => {},
 }) {
   const id = `picker-${nextId++}`;
   let chosen = items.find((item) => item.id === value) ?? null;
@@ -25,7 +28,7 @@ export function picker({
   let options = [];  // what the open list shows: [{ item }] or [{ item: null }] for "Add ..."
   let active = -1;   // which of them the arrow keys are on
 
-  const input = el("input", { id, value: chosen?.label ?? text, placeholder, autocomplete: "off" });
+  const input = el("input", { id, name, value: chosen?.label ?? text, placeholder, autocomplete: "off" });
   const list = el("ul", { id: `${id}-list`, hidden: true });
   // These attributes tell a screen reader that this is a text box with a list attached.
   input.setAttribute("role", "combobox");
@@ -38,7 +41,7 @@ export function picker({
 
   // A message set here stops the form from being submitted, and the browser shows it.
   function check() {
-    const missing = freeText || isNew ? !input.value.trim() : !chosen;
+    const missing = !required ? false : freeText || isNew ? !input.value.trim() : !chosen;
     input.setCustomValidity(!missing ? ""
       : isNew ? "Type a name."
       : freeText ? "Pick an item or type a description." : "Pick one from the list.");

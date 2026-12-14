@@ -1,12 +1,25 @@
 import { api } from "../api.js";
 import { button, card, day, el, empty, link, money, pill, table, today, words } from "../dom.js";
 import { act } from "../actions.js";
+import { refresh } from "../main.js";
 import { newJob } from "./jobs.js";
 
 const PIPELINE = ["lead", "estimating", "approved", "in_progress", "completed"];
 
+// Whose tasks to list. Kept in the browser, so it is the same next time.
+const onlyMine = () => localStorage.getItem("today-tasks") === "mine";
+
+function whoseTasks() {
+  return el("div", { className: "segments layouts keep" }, [["all", "Everyone"], ["mine", "Mine"]].map(([value, label]) => {
+    const segment = button(label, () => { localStorage.setItem("today-tasks", value); refresh(); }, "segment");
+    segment.setAttribute("aria-pressed", (value === "mine") === onlyMine());
+    return segment;
+  }));
+}
+
 export async function dashboardPage(view) {
-  const [dashboard, jobs, customers] = await Promise.all([api.get("/dashboard"), api.get("/jobs"), api.get("/customers")]);
+  const [dashboard, jobs, customers] = await Promise.all([
+    api.get(`/dashboard?my_tasks=${onlyMine()}`), api.get("/jobs"), api.get("/customers")]);
   const jobName = (id) => jobs.find((job) => job.id === id)?.name ?? "";
   const customerName = (id) => customers.find((customer) => customer.id === id)?.name ?? "";
 
@@ -22,7 +35,7 @@ export async function dashboardPage(view) {
     el("div", { className: "pipeline" }, PIPELINE.map((status) =>
       el("a", { href: "#/jobs", className: status }, el("strong", {}, dashboard.jobs_by_status[status] ?? 0), words(status)))),
     el("div", { className: "columns" },
-      card("Next tasks", null, dashboard.tasks.length
+      card("Next tasks", whoseTasks(), dashboard.tasks.length
         ? el("ul", { className: "tasks" }, dashboard.tasks.map((task) => el("li", {},
           el("label", {},
             el("input", {
@@ -34,7 +47,7 @@ export async function dashboardPage(view) {
             link(jobName(task.job_id), `#/jobs/${task.job_id}/tasks`),
             task.assignee ? ` · ${task.assignee}` : "",
             task.due_on ? el("span", { className: task.due_on < today() ? "bad" : "" }, ` · due ${day(task.due_on)}`) : ""))))
-        : empty("Nothing to do. Tasks you add to a job show up here.")),
+        : empty(onlyMine() ? "No open tasks have your name on them." : "Nothing to do. Tasks you add to a job show up here.")),
       card("Unpaid invoices", null, dashboard.unpaid_invoices.length
         ? table([["Invoice"], ["Due"], ["Status"], ["Balance", "num"]], dashboard.unpaid_invoices.map((invoice) => [
           link(`#${invoice.number} ${customerName(invoice.customer_id)}`, invoice.job_id ? `#/jobs/${invoice.job_id}/money` : "#/money"),

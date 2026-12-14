@@ -136,6 +136,19 @@ class ApiTest(unittest.TestCase):
         self.request("GET", "/session", status=401)
         self.request("GET", "/customers", status=401)
 
+    def test_who_does_a_task(self):
+        """The person logged in is Sam."""
+        tasks = f"/jobs/{self.make_job()['id']}/tasks"
+        # Ten earlier tasks for Bo: "mine" must look past the ten that the page shows.
+        for day in range(1, 11):
+            self.request("POST", tasks, {"title": "Sand", "assignee": "Bo", "due_on": f"2026-03-{day:02}"}, status=201)
+        self.request("POST", tasks, {"title": "Prime", "assignee": "sam"}, status=201)
+        self.request("POST", tasks, {"title": "Sweep"}, status=201)
+        self.assertEqual(self.request("GET", "/people"), [{"name": "Sam", "is_you": True}, {"name": "Bo", "is_you": False}])
+        self.assertEqual({t["title"] for t in self.request("GET", "/dashboard")["tasks"]}, {"Sand"})
+        self.assertEqual([t["title"] for t in self.request("GET", "/dashboard?my_tasks=true")["tasks"]], ["Prime"])
+        self.request("GET", "/dashboard?my_tasks=perhaps", status=400)
+
     def test_job_details_tasks_and_notes(self):
         job = self.make_job(street="12 Oak Lane", start_on="2026-03-01")
         self.request("PATCH", f"/jobs/{job['id']}", {"end_on": "2026-02-01"}, status=409)
