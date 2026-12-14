@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, utc_now
+from .contact import ContactMethod
 
 
 class Subcontractor(Base):
@@ -16,6 +17,7 @@ class Subcontractor(Base):
     contact_name: Mapped[str | None]
     phone: Mapped[str | None]
     email: Mapped[str | None]
+    preferred_contact: Mapped[ContactMethod | None]
     license_number: Mapped[str | None]
     # If a sub's insurance has run out, a claim for their work can land on us.
     insurance_expires_on: Mapped[date | None]

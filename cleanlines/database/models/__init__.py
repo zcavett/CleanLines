@@ -23,7 +23,8 @@ from .billing import (
     ChangeOrder, Estimate, EstimateStatus, Invoice, InvoiceStatus, LineItem, Payment, PaymentMethod,
 )
 from .catalog import CatalogItem, ItemKind
-from .customer import ContactMethod, Customer
+from .contact import ContactMethod
+from .customer import Customer
 from .job import Activity, ActivityKind, Expense, Job, JobStatus, Photo, PhotoPhase, Task, WorkPackage, WorkStatus
 from .subcontractor import Subcontractor
 from .user import User

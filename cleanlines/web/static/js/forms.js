@@ -12,13 +12,16 @@ export function openDialog(content, className = "") {
   return dialog;
 }
 
+// options: [["", "No preference"], ["phone", "Call"]]
+export function select(name, options, value = "", required = false) {
+  const node = el("select", { name, required }, options.map(([id, label]) => el("option", { value: id }, label)));
+  node.value = value ?? "";
+  return node;
+}
+
 function buildInput(field) {
   const { name, type = "text", options, value = "", required = false, placeholder = "" } = field;
-  if (options) {
-    const select = el("select", { name, required }, options.map(([id, label]) => el("option", { value: id }, label)));
-    select.value = value ?? "";
-    return select;
-  }
+  if (options) return select(name, options, value, required);
   if (type === "textarea") return el("textarea", { name, required, placeholder, rows: 3, value: value ?? "" });
   if (type === "decimal") return el("input", { name, required, placeholder, inputMode: "decimal", autocomplete: "off", value: value ?? "" });
   return el("input", { name, type, required, placeholder, value: value ?? "" });

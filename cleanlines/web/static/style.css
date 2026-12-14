@@ -35,6 +35,8 @@ button.secondary:hover, .button.secondary:hover, button.plain:hover, .button.pla
 button.plain, .button.plain { background: none; border-color: transparent; color: var(--muted); padding-inline: 8px; }
 button.danger { background: var(--card); color: var(--danger); border-color: #b9b8b1; }
 button.danger:hover { background: #fdf0ef; }
+a.button small { display: inline; margin-left: 2px; font-weight: 400; }
+.push { margin-left: auto; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
 
 /* Top bar */

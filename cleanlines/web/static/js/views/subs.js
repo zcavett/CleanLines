@@ -2,6 +2,7 @@
 
 import { act } from "../actions.js";
 import { api } from "../api.js";
+import { PREFERENCES, contactButtons, preference } from "../contact.js";
 import { button, card, dateRange, day, el, empty, link, money, pill, showError, table, today } from "../dom.js";
 import { confirmAction, openForm } from "../forms.js";
 import { refresh } from "../main.js";
@@ -16,6 +17,7 @@ function editSub(sub = null) {
       { name: "contact_name", label: "Contact", half: true, value: value.contact_name },
       { name: "phone", label: "Phone", type: "tel", half: true, value: value.phone },
       { name: "email", label: "Email", type: "email", half: true, value: value.email },
+      { name: "preferred_contact", label: "Prefers", half: true, value: value.preferred_contact, options: PREFERENCES },
       { name: "insurance_expires_on", label: "Insurance runs out", type: "date", half: true, value: value.insurance_expires_on },
       { name: "license_number", label: "License number", half: true, value: value.license_number },
       { name: "w9_on_file", label: "W-9 tax form", half: true, value: value.w9_on_file ? "true" : "false", options: [["false", "Not yet"], ["true", "On file"]] },
@@ -41,9 +43,9 @@ export async function subsPage(view) {
   async function draw(search = "") {
     const subs = await api.get(`/subcontractors?search=${encodeURIComponent(search)}`);
     list.replaceChildren(subs.length
-      ? table([["Company"], ["Trade"], ["Phone"], ["Insurance"], ["W-9"]], subs.map((sub) => [
+      ? table([["Company"], ["Trade"], ["Phone"], ["Prefers"], ["Insurance"], ["W-9"]], subs.map((sub) => [
         link(sub.name, `#/subs/${sub.id}`), sub.trade, sub.phone ? link(sub.phone, `tel:${sub.phone}`) : "",
-        insurance(sub), sub.w9_on_file ? "On file" : el("span", { className: "bad" }, "Missing")]))
+        preference(sub), insurance(sub), sub.w9_on_file ? "On file" : el("span", { className: "bad" }, "Missing")]))
       : empty(search ? "No subcontractors match that." : "No subcontractors yet. Add the plumber you always call."));
   }
   const search = el("input", { type: "search", placeholder: "Search name or trade", ariaLabel: "Search subcontractors" });
@@ -69,7 +71,7 @@ export async function subPage(view, id) {
     el("div", { className: "job-head" },
       el("div", { className: "job-title" }, el("h1", {}, sub.name), sub.trade ? el("p", { className: "hint" }, sub.trade) : null),
       el("div", { className: "actions" },
-        sub.phone ? link("Call", `tel:${sub.phone}`, "button secondary") : null,
+        contactButtons(sub),
         button("Edit", () => editSub(sub)), items.length ? null : button("Delete", remove, "danger"))),
     el("div", { className: "sub-page" },
       card("Work", null, items.length
@@ -83,5 +85,6 @@ export async function subPage(view, id) {
         fact("Insurance", insurance(sub)),
         fact("W-9", sub.w9_on_file ? "On file" : el("span", { className: "bad" }, "Missing")),
         fact("License", sub.license_number), fact("Contact", sub.contact_name),
-        fact("Phone", sub.phone), fact("Email", sub.email && link(sub.email, `mailto:${sub.email}`)), fact("Notes", sub.notes)))));
+        fact("Phone", sub.phone), fact("Email", sub.email && link(sub.email, `mailto:${sub.email}`)),
+        fact("Prefers", preference(sub)), fact("Notes", sub.notes)))));
 }

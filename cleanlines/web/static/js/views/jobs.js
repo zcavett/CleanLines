@@ -2,8 +2,9 @@
 // contractor opens this screen with. The rules behind "next" are in services/workflow.py.
 
 import { api } from "../api.js";
+import { PREFERENCES } from "../contact.js";
 import { address, button, dollars, el, empty, link, showError, showMessage, table, words } from "../dom.js";
-import { openForm } from "../forms.js";
+import { openForm, select } from "../forms.js";
 import { refresh } from "../main.js";
 import { picker } from "../picker.js";
 
@@ -28,7 +29,8 @@ export function jobFields(job = {}) {
 export function newJob(customers, customerId = null) {
   const newCustomer = el("div", { className: "fields", hidden: true },
     el("label", { className: "half" }, "Their phone", el("input", { name: "new_phone", type: "tel" })),
-    el("label", { className: "half" }, "Their email", el("input", { name: "new_email", type: "email" })));
+    el("label", { className: "half" }, "Their email", el("input", { name: "new_email", type: "email" })),
+    el("label", { className: "half" }, "They prefer", select("new_prefers", PREFERENCES)));
   const customer = picker({
     label: "Customer", placeholder: "Search, or type a new name", value: customerId,
     items: customers.map((c) => ({ id: c.id, label: c.name, detail: [c.phones[0], address(c)].filter(Boolean).join(" · ") })),
@@ -41,7 +43,8 @@ export function newJob(customers, customerId = null) {
   let created = null;
   async function saveCustomer(name) {
     const contact = (field) => newCustomer.querySelector(`[name=${field}]`).value.trim();
-    const body = { name, phones: contact("new_phone") ? [contact("new_phone")] : [], email: contact("new_email") || null };
+    const body = { name, phones: contact("new_phone") ? [contact("new_phone")] : [], email: contact("new_email") || null,
+      preferred_contact: contact("new_prefers") || null };
     created = created ? await api.put(`/customers/${created.id}`, body) : await api.post("/customers", body);
     return created.id;
   }

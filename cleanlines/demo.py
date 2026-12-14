@@ -12,7 +12,7 @@ from PIL import Image, ImageColor, ImageDraw
 from sqlalchemy.orm import Session
 
 from cleanlines.database.models import (
-    CatalogItem, ChangeOrder, Customer, Estimate, Expense, ItemKind, Job, JobStatus, LineItem, Payment, PaymentMethod,
+    CatalogItem, ChangeOrder, ContactMethod, Customer, Estimate, Expense, ItemKind, Job, JobStatus, LineItem, Payment, PaymentMethod,
     PhotoPhase, Subcontractor, Task, WorkPackage, WorkStatus, utc_now,
 )
 from cleanlines.database.repositories import (
@@ -40,7 +40,7 @@ def add_demo_data(session: Session, storage: Storage) -> None:
     customers = CustomerRepository(session)
     pat = customers.add(Customer(
         name="Pat Alvarez", email="pat@example.com", phones=["555-0100"], street="12 Oak Lane", city="Austin",
-        state="TX", postal_code="78704", referral="Neighbor", notes="Gate code 4321. Friendly dog."))
+        state="TX", postal_code="78704", referral="Neighbor", preferred_contact=ContactMethod.TEXT, notes="Gate code 4321. Friendly dog."))
     morgan = customers.add(Customer(
         name="Morgan Lee", email="morgan@example.com", phones=["555-0101"], street="88 River Rd", city="Austin",
         state="TX", postal_code="78702", notes=""))
@@ -160,14 +160,16 @@ def _add_work(session: Session, today: date, bath: Job, kitchen: Job, drywall: J
     """Subcontractors and who does what. The tile setter is double booked on purpose."""
     companies = SubcontractorRepository(session)
 
-    def company(name: str, trade: str, phone: str, insured_days: int | None, w9: bool = True) -> Subcontractor:
+    def company(name: str, trade: str, phone: str, insured_days: int | None, w9: bool = True,
+                prefers: ContactMethod | None = None) -> Subcontractor:
         return companies.add(Subcontractor(
             name=name, trade=trade, phone=phone, email=f"office@{name.split()[0].lower()}.example.com", w9_on_file=w9,
+            preferred_contact=prefers,
             insurance_expires_on=None if insured_days is None else today + timedelta(days=insured_days)))
 
-    plumber = company("Rivera Plumbing", "Plumbing", "555-0140", 200)
-    electrician = company("Brightwire Electric", "Electrical", "555-0141", 10)
-    tiler = company("Stone & Set", "Tile", "555-0142", 90, w9=False)
+    plumber = company("Rivera Plumbing", "Plumbing", "555-0140", 200, prefers=ContactMethod.PHONE)
+    electrician = company("Brightwire Electric", "Electrical", "555-0141", 10, prefers=ContactMethod.TEXT)
+    tiler = company("Stone & Set", "Tile", "555-0142", 90, w9=False, prefers=ContactMethod.EMAIL)
     company("Lakeside HVAC", "Heating and cooling", "555-0143", 150)
 
     def work(

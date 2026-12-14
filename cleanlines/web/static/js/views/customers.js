@@ -1,6 +1,7 @@
 import { act } from "../actions.js";
 import { api } from "../api.js";
-import { address, button, card, el, empty, link, mapLink, pill, showError, table, words } from "../dom.js";
+import { PREFERENCES, contactButtons, preference } from "../contact.js";
+import { address, button, card, el, empty, link, mapLink, pill, showError, table } from "../dom.js";
 import { confirmAction, openForm } from "../forms.js";
 import { refresh } from "../main.js";
 import { newJob } from "./jobs.js";
@@ -15,7 +16,7 @@ function editCustomer(customer = null) {
       { name: "email", label: "Email", type: "email", half: true, value: value.email },
       {
         name: "preferred_contact", label: "Prefers", half: true, value: value.preferred_contact,
-        options: [["", "No preference"], ["phone", "Phone"], ["email", "Email"]],
+        options: PREFERENCES,
       },
       { name: "referral", label: "Referred by", half: true, value: value.referral },
       { name: "street", label: "Street", value: value.street },
@@ -41,10 +42,10 @@ export async function customersPage(view) {
   async function drawList(search = "") {
     const customers = await api.get(`/customers?search=${encodeURIComponent(search)}`);
     list.replaceChildren(customers.length
-      ? table([["Name"], ["Phone"], ["Email"], ["Address"]], customers.map((customer) => [
+      ? table([["Name"], ["Phone"], ["Email"], ["Prefers"], ["Address"]], customers.map((customer) => [
         link(customer.name, `#/customers/${customer.id}`),
         customer.phones.map((phone) => el("div", {}, link(phone, `tel:${phone}`))),
-        customer.email ? link(customer.email, `mailto:${customer.email}`) : "", address(customer)]))
+        customer.email ? link(customer.email, `mailto:${customer.email}`) : "", preference(customer), address(customer)]))
       : empty(search ? "No customers match that." : "No customers yet."));
   }
   const search = el("input", { type: "search", placeholder: "Search name, email, street", ariaLabel: "Search customers" });
@@ -66,13 +67,14 @@ export async function customerPage(view, id) {
   };
   const fact = (label, value) => (value ? [el("dt", {}, label), el("dd", {}, value)] : null);
   view.append(
-    el("div", { className: "job-head" }, el("div", {}, link("All customers", "#/customers", "back"), el("h1", {}, customer.name))),
+    el("div", { className: "job-head" }, el("div", {}, link("All customers", "#/customers", "back"), el("h1", {}, customer.name)),
+      el("div", { className: "actions push" }, contactButtons({ ...customer, phone: customer.phones[0] }))),
     el("div", { className: "columns" },
       card("Contact", [button("Edit", () => editCustomer(customer)), button("Delete", remove, "danger")],
         el("dl", {},
           fact("Phone", customer.phones.length ? customer.phones.map((phone) => el("div", {}, link(phone, `tel:${phone}`))) : null),
           fact("Email", customer.email && link(customer.email, `mailto:${customer.email}`)),
-          fact("Prefers", customer.preferred_contact && words(customer.preferred_contact)),
+          fact("Prefers", preference(customer)),
           fact("Address", address(customer) && mapLink(address(customer))),
           fact("Referred by", customer.referral),
           fact("Notes", customer.notes))),

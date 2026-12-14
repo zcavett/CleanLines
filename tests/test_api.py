@@ -227,7 +227,12 @@ class ApiTest(unittest.TestCase):
     def test_subcontractors(self):
         sub = self.request("POST", "/subcontractors", {"name": "Ace", "trade": "Plumbing"}, status=201)
         self.assertEqual(len(self.request("GET", "/subcontractors?search=plumb")), 1)
-        changed = self.request("PUT", f"/subcontractors/{sub['id']}", {"name": "Ace Pipes", "w9_on_file": True})
+        self.assertIsNone(sub["preferred_contact"])
+        changed = self.request("PUT", f"/subcontractors/{sub['id']}",
+                               {"name": "Ace Pipes", "w9_on_file": True, "preferred_contact": "text"})
+        self.assertEqual(changed["preferred_contact"], "text")
+        self.request("POST", "/subcontractors", {"name": "x", "preferred_contact": "fax"}, status=400)
+        self.request("POST", "/customers", {"name": "x", "preferred_contact": "text"}, status=201)
         self.assertEqual((changed["name"], changed["trade"], changed["created_at"]), ("Ace Pipes", "", sub["created_at"]))
         self.assertEqual(self.client.delete(f"/api/subcontractors/{sub['id']}").status_code, 204)
         self.request("GET", f"/subcontractors/{sub['id']}", status=404)

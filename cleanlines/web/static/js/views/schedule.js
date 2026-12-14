@@ -3,8 +3,9 @@
 
 import { act } from "../actions.js";
 import { api } from "../api.js";
+import { PREFERENCES, contactButtons } from "../contact.js";
 import { addDays, button, card, dateRange, daysBetween, dollars, el, empty, link, money, pill, showMessage, table, today, words } from "../dom.js";
-import { confirmAction, openDialog, openForm } from "../forms.js";
+import { confirmAction, openDialog, openForm, select } from "../forms.js";
 import { refresh } from "../main.js";
 import { picker } from "../picker.js";
 import { timeline } from "../timeline.js";
@@ -168,8 +169,7 @@ async function moveWork(item, days) {
   await act(() => api.patch(urlOf(item), { start_on, end_on }), `${work.title} moved to ${dateRange(start_on, end_on)}`);
 }
 
-// What to send the subcontractor. The links open the phone's own text or email app with this
-// filled in; CleanLines does not send anything itself.
+// What to send the subcontractor. See contact.js for how it gets there.
 function requestText({ work, subcontractor, ...item }) {
   const place = [item.job_street, item.job_city].filter(Boolean).join(", ");
   return [
@@ -189,7 +189,6 @@ function openWork(item, subs) {
   const setStatus = (status, message) => then(() => api.patch(url, { status }), message);
   const fact = (label, value) => (value ? [el("dt", {}, label), el("dd", {}, value)] : null);
   const waiting = subcontractor && ["planned", "asked"].includes(work.status);
-  const text = subcontractor ? encodeURIComponent(requestText(item)) : "";
 
   const remove = async () => {
     dialog.close();
@@ -211,8 +210,7 @@ function openWork(item, subs) {
     waiting ? el("div", { className: "ask" },
       el("h3", {}, work.status === "asked" ? "Waiting for an answer" : `Ask ${subcontractor.name}`),
       el("div", { className: "actions" },
-        subcontractor.phone ? link("Write a text", `sms:${subcontractor.phone}?&body=${text}`, "button secondary") : null,
-        subcontractor.email ? link("Write an email", `mailto:${subcontractor.email}?subject=${encodeURIComponent(work.title)}&body=${text}`, "button secondary") : null,
+        contactButtons(subcontractor, { message: requestText(item), subject: work.title }),
         work.status === "planned" ? button("Mark as asked", setStatus("asked", "Marked as asked")) : null,
         button("They said yes", setStatus("confirmed", `${subcontractor.name} confirmed`), ""),
         work.status === "asked" ? button("They said no", then(() => api.post(`${url}/decline`), "Taken off this work. Choose somebody else")) : null)) : null,
@@ -251,9 +249,10 @@ function editWork({ subs, job = null, jobs = null, item = null }) {
     items: jobs.map(({ id, name, street }) => ({ id, label: name, detail: street ?? "" })),
   });
   const newSub = el("div", { className: "fields", hidden: true },
-    el("label", {}, "Their trade", el("input", { name: "new_trade", placeholder: "Plumbing" })),
+    el("label", { className: "half" }, "Their trade", el("input", { name: "new_trade", placeholder: "Plumbing" })),
     el("label", { className: "half" }, "Their phone", el("input", { name: "new_phone", type: "tel" })),
-    el("label", { className: "half" }, "Their email", el("input", { name: "new_email", type: "email" })));
+    el("label", { className: "half" }, "Their email", el("input", { name: "new_email", type: "email" })),
+    el("label", { className: "half" }, "They prefer", select("new_prefers", PREFERENCES)));
   const whoPicker = picker({
     label: "Who does it", placeholder: "Type a name",
     items: [
@@ -269,7 +268,8 @@ function editWork({ subs, job = null, jobs = null, item = null }) {
   let created = null;
   async function saveSub(name) {
     const typed = (field) => newSub.querySelector(`[name=${field}]`).value.trim();
-    const body = { name, trade: typed("new_trade"), phone: typed("new_phone") || null, email: typed("new_email") || null };
+    const body = { name, trade: typed("new_trade"), phone: typed("new_phone") || null, email: typed("new_email") || null,
+      preferred_contact: typed("new_prefers") || null };
     created = created ? await api.put(`/subcontractors/${created.id}`, body) : await api.post("/subcontractors", body);
     return created.id;
   }

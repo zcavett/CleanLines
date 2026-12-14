@@ -2,6 +2,7 @@
 
 import { act } from "../actions.js";
 import { api } from "../api.js";
+import { contactButtons } from "../contact.js";
 import { address, button, card, day, el, empty, link, mapLink, moment, money, showError, table, today, words } from "../dom.js";
 import { confirmAction, openForm } from "../forms.js";
 import { refresh } from "../main.js";
@@ -17,7 +18,6 @@ export async function jobPage(view, id, tabName = "overview") {
   const [customer, step, photos] = await Promise.all([
     api.get(`/customers/${job.customer_id}`), api.get(`/jobs/${id}/next-step`), api.get(`/jobs/${id}/photos`)]);
   const place = address(job) || address(customer);
-  const phone = customer.phones[0];
 
   const body = el("div", {});
   view.append(
@@ -28,7 +28,7 @@ export async function jobPage(view, id, tabName = "overview") {
         el("h1", {}, job.name),
         el("p", {}, link(customer.name, `#/customers/${customer.id}`), place ? el("span", { className: "hint" }, ` · ${place}`) : null)),
       el("div", { className: "actions" },
-        phone ? el("a", { href: `tel:${phone}`, className: "button secondary" }, "Call") : null,
+        contactButtons({ ...customer, phone: customer.phones[0] })[0],  // the preferred one; the rest are on the customer's page
         place ? directions(place) : null,
         button("Edit", () => editJob(job)))),
     stages(job),

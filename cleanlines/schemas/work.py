@@ -6,7 +6,7 @@ from uuid import UUID
 from marshmallow import Schema, ValidationError, fields, post_load, validates_schema
 from marshmallow.validate import Length, Range
 
-from cleanlines.database.models import Expense, JobStatus, Subcontractor, WorkPackage, WorkStatus
+from cleanlines.database.models import ContactMethod, Expense, JobStatus, Subcontractor, WorkPackage, WorkStatus
 from cleanlines.services import schedule
 from cleanlines.services.schedule import WarningKind
 
@@ -21,6 +21,7 @@ class SubcontractorSchema(Schema):
     contact_name = fields.String(allow_none=True, load_default=None)
     phone = fields.String(allow_none=True, load_default=None, metadata={"example": "555-0140"})
     email = fields.Email(allow_none=True, load_default=None)
+    preferred_contact = fields.Enum(ContactMethod, by_value=True, allow_none=True, load_default=None)
     license_number = fields.String(allow_none=True, load_default=None)
     insurance_expires_on = fields.Date(allow_none=True, load_default=None)
     w9_on_file = fields.Boolean(load_default=False)

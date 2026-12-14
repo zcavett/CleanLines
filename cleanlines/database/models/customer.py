@@ -1,15 +1,10 @@
-from enum import Enum
 from uuid import UUID, uuid4
 
 from sqlalchemy import JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
-
-
-class ContactMethod(Enum):
-    PHONE = "phone"
-    EMAIL = "email"
+from .contact import ContactMethod
 
 
 class Customer(Base):
@@ -30,4 +25,4 @@ class Customer(Base):
     email: Mapped[str | None]
     preferred_contact: Mapped[ContactMethod | None]  # Enum columns store the member name, e.g. "EMAIL"
     referral: Mapped[str | None]  # who or what sent them to us
-    notes: Mapped[str] = mapped_column(default="")  # gate codes, dogs, how they like to be contacted
+    notes: Mapped[str] = mapped_column(default="")  # gate codes, dogs
